@@ -1,0 +1,29 @@
+{
+  "sprint_id": "comp-sdk-and-comp-graph-20261212",
+  "status": "completed",
+  "goal": "共通基盤 comp-sdk と第1弾アプリ comp-graph（stdio MCP + 共有 GUI）の初期化・構築",
+  "created_at": "2026-12-12T21:24:24+09:00",
+  "agreement_path": ".pair-agent/agreements/comp-sdk-1-comp-graph-stdio-mcp-gui.md",
+  "経過": [
+    {
+      "at": "2026-12-12T21:24:25+09:00",
+      "status": "deliberating -> agreed",
+      "note": ""
+    },
+    {
+      "at": "2026-12-12T21:24:25+09:00",
+      "status": "agreed -> executing",
+      "note": ""
+    },
+    {
+      "at": "2026-12-12T23:50:40+09:00",
+      "status": "executing -> retrospecting",
+      "note": ""
+    },
+    {
+      "at": "2026-12-12T23:50:41+09:00",
+      "status": "retrospecting -> completed",
+      "note": ""
+    }
+  ]
+}

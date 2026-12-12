@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "about": "UI kit catalog for comp-sdk companion apps. The SDK serves only the paths listed in 'files' (GET /_sdk/kit/<path>) and injects 'inject' at the top of <head> in this order (.css -> <link>, .js -> <script>). Group 'base' is always injected; 'md', 'canvas' and 'scribe' only when the manifest declares them in ui.kit. Group 'scribe' carries the md files too, and 'scribe_protocol' is the shell-SDK contract number. Paths are relative to comp_sdk/assets/.",
+  "groups": {
+    "base": {
+      "always": true,
+      "inject": [
+        "comp-tokens.css",
+        "comp-components.css",
+        "comp-theme.js",
+        "comp-client.js"
+      ],
+      "files": [
+        "comp-tokens.css",
+        "comp-components.css",
+        "comp-theme.js",
+        "comp-client.js"
+      ]
+    },
+    "md": {
+      "always": false,
+      "inject": [
+        "katex/katex.min.css",
+        "marked.min.js",
+        "katex/katex.min.js",
+        "comp-math.js",
+        "comp-md.js"
+      ],
+      "files": [
+        "katex/katex.min.css",
+        "marked.min.js",
+        "katex/katex.min.js",
+        "comp-math.js",
+        "comp-md.js",
+        "katex/fonts/KaTeX_AMS-Regular.woff2",
+        "katex/fonts/KaTeX_Caligraphic-Bold.woff2",
+        "katex/fonts/KaTeX_Caligraphic-Regular.woff2",
+        "katex/fonts/KaTeX_Fraktur-Bold.woff2",
+        "katex/fonts/KaTeX_Fraktur-Regular.woff2",
+        "katex/fonts/KaTeX_Main-Bold.woff2",
+        "katex/fonts/KaTeX_Main-BoldItalic.woff2",
+        "katex/fonts/KaTeX_Main-Italic.woff2",
+        "katex/fonts/KaTeX_Main-Regular.woff2",
+        "katex/fonts/KaTeX_Math-BoldItalic.woff2",
+        "katex/fonts/KaTeX_Math-Italic.woff2",
+        "katex/fonts/KaTeX_SansSerif-Bold.woff2",
+        "katex/fonts/KaTeX_SansSerif-Italic.woff2",
+        "katex/fonts/KaTeX_SansSerif-Regular.woff2",
+        "katex/fonts/KaTeX_Script-Regular.woff2",
+        "katex/fonts/KaTeX_Size1-Regular.woff2",
+        "katex/fonts/KaTeX_Size2-Regular.woff2",
+        "katex/fonts/KaTeX_Size3-Regular.woff2",
+        "katex/fonts/KaTeX_Size4-Regular.woff2",
+        "katex/fonts/KaTeX_Typewriter-Regular.woff2"
+      ]
+    },
+    "canvas": {
+      "always": false,
+      "inject": [
+        "comp-canvas-kit.js"
+      ],
+      "files": [
+        "comp-canvas-kit.js"
+      ]
+    },
+    "scribe": {
+      "always": false,
+      "scribe_protocol": 1,
+      "inject": [
+        "katex/katex.min.css",
+        "marked.min.js",
+        "katex/katex.min.js",
+        "comp-math.js",
+        "comp-md.js",
+        "comp-scribe.css",
+        "comp-scribe.js"
+      ],
+      "files": [
+        "katex/katex.min.css",
+        "marked.min.js",
+        "katex/katex.min.js",
+        "comp-math.js",
+        "comp-md.js",
+        "katex/fonts/KaTeX_AMS-Regular.woff2",
+        "katex/fonts/KaTeX_Caligraphic-Bold.woff2",
+        "katex/fonts/KaTeX_Caligraphic-Regular.woff2",
+        "katex/fonts/KaTeX_Fraktur-Bold.woff2",
+        "katex/fonts/KaTeX_Fraktur-Regular.woff2",
+        "katex/fonts/KaTeX_Main-Bold.woff2",
+        "katex/fonts/KaTeX_Main-BoldItalic.woff2",
+        "katex/fonts/KaTeX_Main-Italic.woff2",
+        "katex/fonts/KaTeX_Main-Regular.woff2",
+        "katex/fonts/KaTeX_Math-BoldItalic.woff2",
+        "katex/fonts/KaTeX_Math-Italic.woff2",
+        "katex/fonts/KaTeX_SansSerif-Bold.woff2",
+        "katex/fonts/KaTeX_SansSerif-Italic.woff2",
+        "katex/fonts/KaTeX_SansSerif-Regular.woff2",
+        "katex/fonts/KaTeX_Script-Regular.woff2",
+        "katex/fonts/KaTeX_Size1-Regular.woff2",
+        "katex/fonts/KaTeX_Size2-Regular.woff2",
+        "katex/fonts/KaTeX_Size3-Regular.woff2",
+        "katex/fonts/KaTeX_Size4-Regular.woff2",
+        "katex/fonts/KaTeX_Typewriter-Regular.woff2",
+        "comp-scribe.css",
+        "comp-scribe.js"
+      ]
+    }
+  }
+}

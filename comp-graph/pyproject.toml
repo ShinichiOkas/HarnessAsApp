@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "comp-graph"
+version = "0.1.0"
+description = "Interactive relation & structure diagram companion MCP server with shared GUI."
+requires-python = ">=3.11"
+dependencies = [
+    "comp-sdk>=0.1.0",
+]
+
+[project.scripts]
+comp-graph = "comp_graph_app.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["comp_graph_app"]

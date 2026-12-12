@@ -1,0 +1,18 @@
+# Virtual environment
+venv/
+.venv/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Local runtime / test scratch data
+.comp-data/
+.scratch/
+*.deleteme

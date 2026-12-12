@@ -1,0 +1,53 @@
+/* graph-page.css — comp-graph の頁の部品。
+ * 区画・ボタン・欄の見た目は殻（comp-scribe.css の .ms-*）とトークン（comp-tokens.css）。
+ * ここは盤の面・パレット・プロパティの欄の中身だけ。色はどれもトークン（直値を書かない）。
+ * 殻の外に当てない（.ms-shell の下だけ）。 */
+
+.ms-shell .mg-canvas { position: absolute; inset: 0; background: var(--graph-canvas-bg); }
+.ms-shell .mg-canvas canvas { outline: none; }
+
+/* パレット（左） */
+.ms-shell .mg-palette { display: flex; flex-direction: column; gap: 4px; min-height: 100%; }
+.ms-shell .mg-pal-title { margin: 6px 4px 2px; font-size: 11px; font-weight: 700; color: var(--ink-sub); }
+.ms-shell .mg-pal-title:first-child { margin-top: 0; }
+.ms-shell .mg-pal-list { display: flex; flex-direction: column; }
+.ms-shell .mg-pal-item {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 8px; border: none; border-radius: 6px;
+    background: transparent; color: var(--ink); font: 12px/1.6 var(--font-body); text-align: left; cursor: pointer;
+}
+.ms-shell .mg-pal-item:hover { background: var(--wash); }
+.ms-shell .mg-pal-item:disabled { opacity: .45; cursor: not-allowed; background: transparent; }
+.ms-shell .mg-swatch { width: 12px; height: 12px; border-radius: 4px; border: 1px solid var(--line); flex-shrink: 0; }
+.ms-shell .mg-pal-hint { padding: 2px 4px 4px; font-size: 10px; line-height: 1.5; color: var(--muted); }
+.ms-shell .mg-act { width: 100%; justify-content: flex-start; }
+.ms-shell .mg-status {
+    margin-top: auto; padding: 6px 4px 0; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.5;
+    color: var(--muted); display: flex; flex-direction: column; gap: 2px; word-break: break-all;
+}
+.ms-shell .mg-msg.err { color: var(--err-strong); }
+
+/* プロパティ（右のタブ） */
+.ms-shell .mg-insp { display: flex; flex-direction: column; gap: 8px; }
+.ms-shell .mg-insp-title { display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.ms-shell .mg-insp-id { font-size: 10px; font-weight: 400; color: var(--muted); font-family: var(--font-mono); word-break: break-all; }
+.ms-shell .mg-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.ms-shell .mg-field-label { color: var(--muted); font-size: 11px; }
+.ms-shell .mg-field textarea.ms-field-v { resize: vertical; }
+.ms-shell .mg-field input[type="checkbox"] { align-self: flex-start; }
+.ms-shell .mg-color { width: 44px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--input-bg); }
+.ms-shell .mg-color-text { font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
+.ms-shell .mg-del { align-self: flex-start; }
+.ms-shell .mg-md-preview {
+    background: var(--input-bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+    min-height: 32px; max-height: 200px; overflow-y: auto; font-size: 12px; line-height: 1.6; color: var(--ink);
+}
+.ms-shell .mg-md-preview p { margin: 0 0 6px; }
+.ms-shell .mg-md-preview .mg-preview-empty { color: var(--muted); font-style: italic; }
+.ms-shell .mg-md-preview code { background: var(--code-inline-bg); padding: 2px 4px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px; }
+
+/* 殻の外に置くもの（2 つだけ）: カードの高さを測る見えない箱と、キットが無いときの理由の文 */
+.mg-card-measure {
+    position: absolute; left: -10000px; top: 0; width: 260px; padding: 16px; box-sizing: border-box;
+    visibility: hidden; pointer-events: none;
+}
+.mg-fatal { margin: 24px; color: var(--err-strong, currentColor); font: 14px/1.6 sans-serif; }

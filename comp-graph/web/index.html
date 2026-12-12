@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>comp-graph</title>
+    <!-- UI キット（base・md・canvas・scribe）は SDK が <head> の先頭へ注入する。
+         区画（タイトルバー・パレット・盤・会話・プロパティ／資料／履歴のタブ）は殻 CompScribe が組む（図の型）。
+         この頁が書くのは盤の中身（vis-network）・パレット・プロパティの欄・書き出しだけ。 -->
+    <link rel="stylesheet" href="graph-page.css?v=0.1.0">
+    <script src="vendor/vis-network.min.js"></script>
+</head>
+<body>
+    <!-- 自動整列（層状の配置）・保存形と描画値は DOM 非依存の純関数。graph-page.js より前に読む -->
+    <script src="graph-layout.js?v=1.0.0"></script>
+    <script src="graph-model.js?v=1.1.0"></script>
+    <script src="graph-page.js?v=0.1.0"></script>
+</body>
+</html>

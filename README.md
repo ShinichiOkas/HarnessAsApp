@@ -1,0 +1,76 @@
+# HarnessAsApp — AI × ユーザー共同作業コンパニオン MCP スイート
+
+1 つの GUI（ホワイトボード・キャンバス・エディタ）をユーザーと AI エージェント（Claude Code / Antigravity 等の汎用 MCP ホスト）が共有し、双方から同時にアプローチして共同作業するための **stdio 型 MCP サーバー兼デスクトップアプリ群** です。
+
+アプリ自身は内部に LLM クライアントや API キーを一切持たず、アタッチ先のハーネス（Claude Code / Antigravity）自身が MCP を介してドメイン操作と GUI チャット応答を担います。
+
+## リポジトリ構成
+
+コンパニオン 1 つにつき 1 フォルダーとし、全アプリ共通の基盤（MCP サーバー・単一オーナー IPC 相乗り・盤と版管理・会話ログ・資料・オフライン UI キット・ネイティブ窓ランチャー）は `comp-sdk/` に集約しています。
+
+```text
+HarnessAsApp/
+├── install.bat          # 環境構築（venv 作成・comp-sdk と全 comp-* アプリの editable install・自己検査）
+├── .mcp.json            # Claude Code 用 MCP 接続設定
+├── scripts/             # install.bat 補助（稼働中プロセス検査・環境自己検査）
+├── comp-sdk/            # 全コンパニオン共通 SDK（import 名: comp_sdk）
+├── comp-graph/          # コンパニオン第1弾: 連関図・構造図の共同編集（コマンド: comp-graph）
+└── tests/               # SDK および各コンパニオンの自動テストスイート
+```
+
+## セットアップ
+
+```bat
+install.bat
+```
+
+`install.bat` だけで仮想環境 `venv\` の作成、`comp-sdk` およびリポジトリ直下のすべての `comp-*` アプリのインストール、環境の自己検査まで完了します（手で `pip` を叩かないでください）。
+
+## MCP ホストへの接続方法
+
+MCP サーバーは **stdio のコマンド実行型** で動作します（HTTP トランスポートは提供しません）。セッション開始時点ではウィンドウを開かず（Lazy GUI）、AI が文書を開くか `open_ui` を呼んだ時点で自動的に GUI が立ち上がります。
+
+### Claude Code (`.mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "comp-graph": {
+      "command": "S:/work/develop/HarnessAsApp/venv/Scripts/python.exe",
+      "args": ["-P", "-m", "comp_graph_app", "--workspace", "."]
+    }
+  }
+}
+```
+
+### Antigravity (`~/.gemini/config/mcp_config.json`)
+
+```json
+{
+  "mcpServers": {
+    "comp-graph": {
+      "command": "S:/work/develop/HarnessAsApp/venv/Scripts/python.exe",
+      "args": ["-P", "-m", "comp_graph_app", "--workspace", "."]
+    }
+  }
+}
+```
+
+## 単体起動・CLI オプション
+
+人が先に GUI を開いて作業を始め、後から起動した Claude Code / Antigravity が同じ開いている GUI プロセスへ自動相乗り（Single-Owner IPC）することもできます。
+
+```bat
+venv\Scripts\python.exe -m comp_graph_app --open-on-start --workspace .
+```
+
+- `--workspace <dir>`: 図ファイルを保存・一覧する作業フォルダー（省略時は `--scratchpad` 相当のユーザー領域 `~/.comp-apps/<app-id>/data/`、または指定ディレクトリ）。
+- `--scratchpad`: ワークスペースではなく個人スクラッチパッド（`~/.comp-apps/<app-id>/data/`）を住み家にする。
+- `--open-on-start`: 起動と同時に GUI 窓を開く（MCP ホストからの stdio 起動時は省略＝必要時に自動で開く）。
+- `--ui <webview|browser|headless>`: GUI 表示方式（既定 `webview`、`pywebview` が無い環境では `browser` に自動フォールバック）。
+
+## テスト実行
+
+```bat
+venv\Scripts\python.exe -m pytest -q
+```

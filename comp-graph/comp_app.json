@@ -1,0 +1,16 @@
+{
+  "format": "comp-app/1",
+  "id": "comp-graph",
+  "tool_prefix": "comp_graph",
+  "label": "comp-graph（対話で連関図・構造図）",
+  "icon": "🕸",
+  "summary": "AI とユーザーが 1 つのキャンバスを共有して連関図（ノードとエッジ）・構造図（枠と箱と段）を共同編集する",
+  "version": "0.1.0",
+  "entry": "comp_graph_app",
+  "requires_python": ">=3.11",
+  "ui": {
+    "kit": ["scribe", "canvas"],
+    "scribe": {"layout": "canvas"},
+    "window": {"width": 1240, "height": 820}
+  }
+}

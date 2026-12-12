@@ -1,0 +1,189 @@
+/* ============================================================================
+ * comp-tokens.css — comp-sdk 共通デザイントークン（ライト／ダーク両対応・単一真実点）
+ *
+ * 全コンパニオンアプリ共通のベーストークン（:root CSS 変数）。
+ * ライト（既定）とダーク（[data-theme="dark"]）の両方の配色セットを保持し、
+ * comp-theme.js（window.CompTheme）が localStorage('comp-theme') と
+ * prefers-color-scheme: dark に追随して切り替える。
+ * ============================================================================ */
+:root {
+  color-scheme: light;
+  /* ── ベーストーン ── */
+  --bg: #eef2f5;
+  --panel: #f6f9fb;
+  --sidebar-l: #e8eef3;
+  --sidebar-r: #e8eef3;
+  --ink: #1a2430;
+  --ink-sub: #1a2430;
+  --muted: #526577;
+  --line: rgba(80,110,140,.26);
+  --line-strong: rgba(80,110,140,.36);
+  --line-soft: rgba(80,110,140,.16);
+  /* ── アクセント ── */
+  --accent: #24659a;
+  --accent-strong: #1b5686;
+  --accent-soft: rgba(46,126,184,.11);
+  --accent-soft-strong: rgba(46,126,184,.18);
+  --accent-line: rgba(46,126,184,.25);
+  --accent-pale: #e8f0fe;
+  --on-accent: #ffffff;
+  /* ── バブル ── */
+  --bubble-ai: #ffffff;
+  --bubble-user: #dce8f2;
+  --bubble-tool: #edf2f7;
+  --bubble-err: #fff0f0;
+  /* ── クローム（タイトルバー・ヘッダー・入力エリア） ── */
+  --titlebar-bg: rgba(240,246,252,.97);
+  --chrome-bg: rgba(240,246,252,.97);
+  --chrome-bg-soft: rgba(240,246,252,.7);
+  --chrome-bg-weak: rgba(240,246,252,.6);
+  --statusbar-bg: rgba(232,238,243,.97);
+  /* ── 面（ホバー・入力・浮き） ── */
+  --wash-weak: rgba(255,255,255,.4);
+  --wash: rgba(255,255,255,.55);
+  --wash-strong: rgba(255,255,255,.7);
+  --wash-solid: rgba(255,255,255,.85);
+  --input-bg: rgba(255,255,255,.9);
+  --elevated: #ffffff;
+  --knob: #ffffff;
+  --pill-bg: rgba(80,110,140,.12);
+  --pill-bg-weak: rgba(80,110,140,.08);
+  --meter-bg: rgba(80,110,140,.18);
+  --dot-off: #ccc;
+  --overlay: rgba(10,20,35,.75);
+  --overlay-soft: rgba(10,20,35,.5);
+  --tooltip-ink: rgba(255,255,255,.92);
+  /* ── コード面（ダーク面上のコード表示） ── */
+  --code-bg: #1a232d;
+  --code-ink: #cde;
+  --code-muted: #9fb3c8;
+  --code-faint: #6b7a88;
+  --code-err: #f1b0b0;
+  --code-wash: rgba(255,255,255,.04);
+  --code-inline-bg: rgba(30,60,90,.08);
+  /* ── 状態色 ── */
+  --ok: #2a9a63;
+  --ok-ink: #16795a;
+  --ok-soft: rgba(42,170,130,.1);
+  --warn: #b57400;
+  --warn-ink: #9a5200;
+  --warn-soft: rgba(217,119,6,.1);
+  --warn-btn: #b45309;
+  --err: #c62828;
+  --err-strong: #c00;
+  --err-soft: rgba(228,68,68,.1);
+  --private: #7c3aed;
+  --ext: #7c5cbb;
+  --ext-ink: #6d28a8;
+  --ext-soft: rgba(124,92,187,.12);
+  --ext-line: rgba(120,80,200,.35);
+  /* ── チップ ── */
+  --chip-info-bg: #e0e7ff;
+  --chip-info-ink: #3730a3;
+  --chip-note-bg: #fef3c7;
+  --chip-note-ink: #92400e;
+  --chip-err-bg: #fee2e2;
+  --chip-err-ink: #b91c1c;
+  --chip-err-line: #fca5a5;
+  --chip-warn-bg: #fff3e0;
+  --chip-warn-ink: #a04800;
+  /* ── アバター ── */
+  --avatar-user-bg: #4f6070;
+  --avatar-sys-bg: #6b7280;
+  /* ── 影 ── */
+  --shadow: 0 4px 16px rgba(30,60,90,.08);
+  --shadow-modal: 0 16px 64px rgba(10,20,35,.35);
+  --shadow-pop: 0 8px 28px rgba(30,60,90,.18);
+  /* ── グラフキャンバス ── */
+  --graph-canvas-bg: linear-gradient(135deg, #f0f4f8 0%, #e8eef4 100%);
+  /* ── タイポグラフィ ── */
+  --font-body: "Yu Gothic UI","Hiragino Sans","Meiryo",sans-serif;
+  --font-display: "Yu Gothic UI","Hiragino Sans","Meiryo",sans-serif;
+  --font-mono: "Consolas","Cascadia Code","Courier New",monospace;
+  /* ── レイアウト ── */
+  --sidebar-w-l: 220px;
+  --sidebar-w-r: 260px;
+  --sidebar-collapsed: 8px;
+}
+
+:root[data-theme="dark"],
+body[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1420;
+  --panel: #131b2a;
+  --sidebar-l: #0f1520;
+  --sidebar-r: #0f1520;
+  --ink: #dde6f2;
+  --ink-sub: #c2cfe0;
+  --muted: #8fa0b8;
+  --line: rgba(122,165,224,.26);
+  --line-strong: rgba(122,165,224,.4);
+  --line-soft: rgba(122,165,224,.17);
+  --accent: #6a9fe0;
+  --accent-strong: #82b4f0;
+  --accent-soft: rgba(106,159,224,.14);
+  --accent-soft-strong: rgba(106,159,224,.24);
+  --accent-line: rgba(106,159,224,.4);
+  --accent-pale: rgba(106,159,224,.18);
+  --on-accent: #0b1426;
+  --bubble-ai: #18202f;
+  --bubble-user: #20293b;
+  --bubble-tool: #141c2a;
+  --bubble-err: #2a1a20;
+  --titlebar-bg: rgba(11,17,28,.97);
+  --chrome-bg: rgba(15,21,34,.97);
+  --chrome-bg-soft: rgba(15,21,34,.7);
+  --chrome-bg-weak: rgba(15,21,34,.6);
+  --statusbar-bg: rgba(11,17,28,.97);
+  --wash-weak: rgba(255,255,255,.03);
+  --wash: rgba(255,255,255,.05);
+  --wash-strong: rgba(255,255,255,.08);
+  --wash-solid: rgba(255,255,255,.1);
+  --input-bg: rgba(255,255,255,.06);
+  --elevated: #1e2738;
+  --knob: #e8f0fa;
+  --pill-bg: rgba(106,159,224,.14);
+  --pill-bg-weak: rgba(106,159,224,.09);
+  --meter-bg: rgba(255,255,255,.12);
+  --dot-off: #3c4658;
+  --overlay: rgba(4,8,14,.8);
+  --overlay-soft: rgba(4,8,14,.6);
+  --tooltip-ink: #0e141f;
+  --code-bg: #0a0f18;
+  --code-ink: #ccd8e8;
+  --code-muted: #84929f;
+  --code-faint: #5f6b78;
+  --code-err: #eda3ae;
+  --code-wash: rgba(255,255,255,.05);
+  --code-inline-bg: rgba(106,159,224,.14);
+  --ok: #5fbf95;
+  --ok-ink: #78cca4;
+  --ok-soft: rgba(95,191,149,.15);
+  --warn: #e0aa3e;
+  --warn-ink: #e5b860;
+  --warn-soft: rgba(224,170,62,.15);
+  --warn-btn: #c08a3a;
+  --err: #e8706f;
+  --err-strong: #ee9098;
+  --err-soft: rgba(224,106,114,.15);
+  --private: #ab90ef;
+  --ext: #9d8ad6;
+  --ext-ink: #bcaaf0;
+  --ext-soft: rgba(157,138,214,.15);
+  --ext-line: rgba(157,138,214,.35);
+  --chip-info-bg: rgba(106,159,224,.2);
+  --chip-info-ink: #a8c4ee;
+  --chip-note-bg: rgba(224,170,62,.16);
+  --chip-note-ink: #e5b860;
+  --chip-err-bg: rgba(224,106,114,.16);
+  --chip-err-ink: #f0a5ac;
+  --chip-err-line: rgba(224,106,114,.4);
+  --chip-warn-bg: rgba(224,170,62,.15);
+  --chip-warn-ink: #e5b860;
+  --avatar-user-bg: #33415a;
+  --avatar-sys-bg: #414b5e;
+  --shadow: 0 4px 16px rgba(0,0,0,.45);
+  --shadow-modal: 0 16px 64px rgba(0,0,0,.6);
+  --shadow-pop: 0 8px 28px rgba(0,0,0,.5);
+  --graph-canvas-bg: linear-gradient(135deg, #16202f 0%, #0e1520 100%);
+}
