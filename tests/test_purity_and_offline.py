@@ -7,7 +7,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SDK_DIR = REPO_ROOT / "comp-sdk"
-GRAPH_DIR = REPO_ROOT / "comp-graph"
+COMP_DIRS = sorted(p for p in REPO_ROOT.iterdir() if p.is_dir() and p.name.startswith("comp-"))
 
 VENDOR_SKIP = {"marked.min.js", "vis-network.min.js", "katex.min.js", "katex.min.css"}
 TEXT_SUFFIXES = {".py", ".js", ".css", ".html", ".json", ".md", ".toml"}
@@ -29,7 +29,7 @@ def _iter_source_files(*roots: Path):
 def test_no_legacy_mnemo_references():
     offenders: list[str] = []
     pattern = re.compile(r"mnemo", re.IGNORECASE)
-    for p in _iter_source_files(SDK_DIR, GRAPH_DIR):
+    for p in _iter_source_files(*COMP_DIRS):
         text = p.read_text(encoding="utf-8", errors="replace")
         for lineno, line in enumerate(text.splitlines(), start=1):
             if pattern.search(line):
@@ -40,10 +40,10 @@ def test_no_legacy_mnemo_references():
 
 def test_ui_assets_have_no_external_urls():
     assets_dir = SDK_DIR / "src" / "comp_sdk" / "assets"
-    web_dir = GRAPH_DIR / "web"
+    web_dirs = [d / "web" for d in COMP_DIRS if (d / "web").is_dir()]
     url_re = re.compile(r"https?://(?!127\.0\.0\.1|localhost|www\.w3\.org)", re.IGNORECASE)
     offenders: list[str] = []
-    for p in _iter_source_files(assets_dir, web_dir):
+    for p in _iter_source_files(assets_dir, *web_dirs):
         if p.suffix.lower() not in {".html", ".js", ".css"}:
             continue
         text = p.read_text(encoding="utf-8", errors="replace")

@@ -1,10 +1,16 @@
 @echo off
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
+set "TARGET_COMP=%~1"
 echo === HarnessAsApp install ===
 
-echo [1/7] Checking whether any companion from this venv is running...
-python scripts\check_running.py --venv-dir "%~dp0venv"
+if defined TARGET_COMP (
+    echo [1/7] Checking whether %TARGET_COMP% from this venv is running...
+    python scripts\check_running.py --venv-dir "%~dp0venv" --target "%TARGET_COMP%"
+) else (
+    echo [1/7] Checking whether any companion from this venv is running...
+    python scripts\check_running.py --venv-dir "%~dp0venv"
+)
 if errorlevel 2 goto running_check_warn
 if errorlevel 1 goto running_abort
 goto running_check_done
@@ -70,6 +76,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if defined TARGET_COMP (
+    echo [5/7] Single-companion mode ^(%TARGET_COMP%^): skipping core reinstall...
+    goto core_ok
+)
 echo [5/7] Installing workspace dev tools and comp-sdk...
 venv\Scripts\python.exe -m pip install --upgrade pip -q
 if errorlevel 1 (
@@ -102,16 +112,29 @@ exit /b 1
 
 :core_ok
 
-echo [6/7] Installing companion app folders ^(comp-^*^)...
-for /d %%C in ("comp-*") do (
-    if /i not "%%~nxC"=="comp-sdk" (
-        if exist "%%C\pyproject.toml" (
-            echo   Installing %%~nxC...
-            venv\Scripts\python.exe -m pip install -e ".\%%~nxC"
-            if errorlevel 1 (
-                echo.
-                echo   [ERROR] Failed to install companion app %%~nxC.
-                exit /b 1
+if defined TARGET_COMP (
+    echo [6/7] Installing companion app %TARGET_COMP%...
+    if not exist "%TARGET_COMP%\pyproject.toml" (
+        echo   [ERROR] %TARGET_COMP%\pyproject.toml not found.
+        exit /b 1
+    )
+    venv\Scripts\python.exe -m pip install -e ".\%TARGET_COMP%"
+    if errorlevel 1 (
+        echo   [ERROR] Failed to install companion app %TARGET_COMP%.
+        exit /b 1
+    )
+) else (
+    echo [6/7] Installing companion app folders ^(comp-^*^)...
+    for /d %%C in ("comp-*") do (
+        if /i not "%%~nxC"=="comp-sdk" (
+            if exist "%%C\pyproject.toml" (
+                echo   Installing %%~nxC...
+                venv\Scripts\python.exe -m pip install -e ".\%%~nxC"
+                if errorlevel 1 (
+                    echo.
+                    echo   [ERROR] Failed to install companion app %%~nxC.
+                    exit /b 1
+                )
             )
         )
     )

@@ -3,6 +3,10 @@
     "comp-graph": {
       "command": "venv/Scripts/python.exe",
       "args": ["-P", "-m", "comp_graph_app", "--workspace", "."]
+    },
+    "comp-sheet": {
+      "command": "venv/Scripts/python.exe",
+      "args": ["-P", "-m", "comp_sheet_app", "--workspace", "."]
     }
   }
 }

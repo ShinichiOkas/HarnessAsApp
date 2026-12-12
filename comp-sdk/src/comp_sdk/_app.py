@@ -594,8 +594,20 @@ class App:
         )
 
     # ------------------------------------------------------------------
-    # Window management
+    # Window management & agent notification
     # ------------------------------------------------------------------
+    async def notify_agent(
+        self,
+        message: str,
+        *,
+        speaker: str = "system",
+        wake_listener: bool = True,
+    ) -> dict[str, Any]:
+        """Append an app event to chat and wake any active `<prefix>_listen` caller."""
+        if self._wb is None:
+            return {"ok": False, "code": "no_whiteboard", "listening": False}
+        return await self._wb.enqueue_request(message, speaker=speaker, wake_listener=wake_listener)
+
     async def ensure_ui(self) -> bool:
         if self._static_dir is None or self._gui_url is None:
             return False

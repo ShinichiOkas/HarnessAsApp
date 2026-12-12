@@ -584,6 +584,26 @@ class Whiteboard:
             "listening": listening,
         }
 
+    async def enqueue_request(
+        self,
+        message: str,
+        *,
+        speaker: str = "system",
+        wake_listener: bool = True,
+    ) -> dict[str, Any]:
+        """Append a system/app event to chat and optionally wake any active `<prefix>_listen` caller."""
+        msg = str(message or "").strip()
+        if not msg:
+            return {"ok": False, "listening": self._listeners > 0}
+        if not self.chat.is_open:
+            return {"ok": False, "code": "no_doc", "listening": self._listeners > 0}
+        spk = speaker if speaker in ("human", "agent", "system") else "system"
+        line = await self.chat.append(spk, msg[:SAY_TEXT_MAX], kind="notice" if spk == "system" else None)
+        if wake_listener:
+            self._pending_requests.append(line)
+        self.pulse.bump()
+        return {"ok": True, "seq": line.seq, "listening": self._listeners > 0}
+
 
 def tool_defs(wb: Whiteboard, prefix: str) -> list[ToolDef]:
     """Return the 6 common MCP tools for `prefix` (exposed to both MCP agent and GUI)."""

@@ -15,6 +15,7 @@ HarnessAsApp/
 ├── scripts/             # install.bat 補助（稼働中プロセス検査・環境自己検査）
 ├── comp-sdk/            # 全コンパニオン共通 SDK（import 名: comp_sdk）
 ├── comp-graph/          # コンパニオン第1弾: 連関図・構造図の共同編集（コマンド: comp-graph）
+├── comp-sheet/          # コンパニオン第2弾: Excel 表操作・集計・突き合わせ・行バッチ処理（コマンド: comp-sheet）
 └── tests/               # SDK および各コンパニオンの自動テストスイート
 ```
 

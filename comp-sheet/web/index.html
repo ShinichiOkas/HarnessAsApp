@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>comp-sheet</title>
+<!-- UI キット（base・md・canvas・scribe）は SDK が <head> の先頭へ差し込む。区画（タイトルバー・パレット・盤・会話・
+     プロパティ／📎 資料／🕘 履歴のタブ・保存の表示・知らせの帯）は殻 CompScribe が組む（図の型）。
+     この頁が書くのは盤の中身（表・指示・実行）・パレット（ブック・シート・列）・行のプロパティだけ。 -->
+<link rel="stylesheet" href="sheet-board.css?v=0.1.0">
+</head>
+<body>
+
+<template id="tplPalette">
+  <div class="sheetpal">
+    <div class="hd">ブック</div>
+    <div class="openrow">
+      <input class="inp" id="pathInp" placeholder="C:\…\book.xlsx" title="ブックのパス（貼り付けて Enter）">
+      <button class="btn sm" id="pickBtn" title="ファイルを選ぶ">開く…</button>
+    </div>
+    <div class="hd">シート</div>
+    <div id="sheetList"></div>
+    <div class="hd">列（一覧）</div>
+    <div id="colList"></div>
+    <div class="openrow"><input class="inp" id="addColInp" placeholder="新しい列の見出し（例: 分類）" title="見出しを書いて Enter で、表の右端に空の列を足す（書き先にできる）"><button class="btn sm" id="addColBtn">＋ 列を足す</button></div>
+    <div class="palhint">列を押すと、指示を書いている途中ならその列が指示に入ります。シートの 📎 で、そのシートを資料にします。</div>
+  </div>
+</template>
+
+<template id="tplBoard">
+  <div class="sheetb">
+    <div class="board-toolbar">
+      <span class="book" id="bookName">📊 —</span>
+      <select class="inp" id="sheetSel" title="シートを選ぶ"></select>
+      <span class="muted">見出しの行</span><input class="inp" id="headerInp" type="number" min="1" value="1" style="width:56px" title="見出しの行（1 行目でなくてよい）">
+      <span class="xl" id="xlState"><span class="status-dot"></span><span id="xlText">ブックは閉じている・この表から書けます</span></span>
+      <span class="tsep"></span>
+      <span id="filterChips"></span>
+      <select class="inp" id="fCol" title="絞り込む列"></select>
+      <select class="inp" id="fOp"><option value="startswith">で始まる</option><option value="contains">を含む</option><option value="equals">と等しい</option><option value="nonempty">が空でない</option><option value="empty">が空</option></select>
+      <input class="inp" id="fVal" placeholder="値" style="width:100px">
+      <button class="btn sm" id="fAdd">＋ 絞り込み</button>
+      <span class="sp"></span>
+      <span class="count" id="countText">—</span>
+      <span class="count" id="selInfo">選択: —</span>
+      <button class="chipbtn on" id="foldBtn" title="指示に出てこない列を細く畳み、使う列を表の幅に収める">指示で使う列だけ</button>
+      <label class="chipbtn" title="Ctrl+V で貼るとき、先頭の行を列の見出しにする"><input type="checkbox" id="pasteHead"> 貼る先頭を見出しに</label>
+      <button class="btn sm" id="addRowBtn" title="表の下に空の行を足す（セルをダブルクリックして値を入れるとブックに書く）">＋ 行</button>
+      <button class="btn sm" id="copyBtn" title="選んだ範囲を Excel に貼れる形でコピー（Ctrl+C）。非表示・畳んだ列は写さない">📋 コピー</button>
+      <button class="btn sm hidden" id="flushBtn">書き込み待ちを書く</button>
+    </div>
+    <div class="sheetface">
+      <div class="pick-hint">📌 列見出し・左の列を押すと、書いている指示に入ります</div>
+      <div class="grid-wrap" id="gridWrap"><table class="grid" id="grid"></table><div class="empty-msg" id="emptyMsg">左の「ブック」でブックを開くか（パスを貼って Enter・「開く…」）、左の「＋ 列を足す」で新しい表を作り始めてください。</div></div>
+      <section class="instr">
+        <div class="instr-head">
+          <b>指示</b>
+          <span>書いている途中で列見出しを押すと「G列（分類）」のように入ります。指示に出てきた列のうち、対象の行で空の列が「書く」、それ以外が「読む」になります（札で切り替え）</span>
+        </div>
+        <textarea class="editor" id="editor" spellcheck="false" placeholder="例: B列とD列を参考に、参考資料の分類に適合するものについて、G列に適合する分類を書き、H列にその理由を書く"></textarea>
+        <div class="parsed" id="parsed"></div>
+        <div class="parsed" id="refsRow"><span class="k">参考資料</span><span id="refsList">なし</span><button class="btn sm" id="refAdd">＋ ファイル</button><span class="muted">（📎 資料のタブに足した物も流すときに読みます）</span></div>
+        <div class="runbar">
+          <span class="muted">先頭から</span><select class="inp" id="trialN" title="試す行数"><option>10</option><option>20</option><option>50</option></select><span class="muted">行を</span>
+          <button class="btn primary" id="trialBtn">▶ 試す</button>
+          <button class="btn" id="runBtn">▶▶ 全件を流してブックに書く</button>
+          <button class="btn sm" id="pauseBtn" disabled>⏸ 止める</button>
+          <button class="btn sm" id="redoBtn" title="書く列の値が [要確認] で始まる行だけを流し直してブックに書く（人が直したセルは触らない）">↻ [要確認] だけ流し直す</button>
+          <span class="muted">並列</span><input class="inp" id="parInp" type="number" min="1" max="16" value="4" style="width:52px">
+          <div class="progress" id="progress"><i></i></div>
+          <span class="run-text" id="runText"></span>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<div class="celledit" id="cellEdit"><div class="ce-h"><b id="ceAddr">—</b><span>Enter で決める・Shift+Enter で改行・Esc でやめる</span></div><textarea id="ceText"></textarea></div>
+<div class="toast" id="toast"></div>
+
+<script src="instruction-parse.js?v=0.1.0"></script>
+<script src="sheet-page.js?v=0.1.0"></script>
+</body>
+</html>

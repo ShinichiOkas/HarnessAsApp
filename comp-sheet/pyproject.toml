@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "comp-sheet"
+version = "0.1.0"
+description = "Interactive spreadsheet & Excel row-batch companion MCP server with shared GUI."
+requires-python = ">=3.11"
+dependencies = [
+    "comp-sdk>=0.1.0",
+    "openpyxl>=3.1",
+]
+
+[project.scripts]
+comp-sheet = "comp_sheet_app.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["comp_sheet_app"]
