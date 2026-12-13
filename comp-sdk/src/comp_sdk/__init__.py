@@ -1,6 +1,7 @@
 """comp_sdk — Shared SDK for AI-human collaborative GUI MCP companion apps."""
 from __future__ import annotations
 
+from . import markdown_board
 from ._app import App
 from ._types import (
     REPLACE_ACTION,
@@ -22,4 +23,5 @@ __all__ = [
     "ToolRefused",
     "WILDCARD_KEY",
     "__version__",
+    "markdown_board",
 ]

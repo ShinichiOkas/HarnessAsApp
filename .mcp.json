@@ -11,6 +11,10 @@
     "comp-slide": {
       "command": "venv/Scripts/python.exe",
       "args": ["-P", "-m", "comp_slide_app", "--workspace", "."]
+    },
+    "comp-write": {
+      "command": "venv/Scripts/python.exe",
+      "args": ["-P", "-m", "comp_write_app", "--workspace", "."]
     }
   }
 }

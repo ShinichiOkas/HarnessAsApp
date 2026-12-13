@@ -1,0 +1,74 @@
+/* style.css — comp-write の頁の部品。
+ * 区画・ボタン・帯・会話の見た目は殻（comp-scribe.css の .ms-*）とトークン（comp-tokens.css）。
+ * ここは盤の面（帯・段落・直接編集の欄）・資料の「画像」の節・設定を見るの窓だけ。
+ * 色はどれもトークン（直値を書かない）。殻の外に当てない（.ms-shell の下だけ）。 */
+
+/* 盤の面 */
+.ms-shell .cw-face { display: flex; flex-direction: column; }
+.ms-shell .cw-bar {
+    position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 12px 8px 132px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12px;
+}
+.ms-shell .cw-bar-title { font-weight: 700; color: var(--ink); white-space: nowrap; }
+.ms-shell .cw-grow { flex: 1; }
+.ms-shell .cw-count { color: var(--muted); white-space: nowrap; }
+.ms-shell .cw-toggle { white-space: nowrap; }
+.ms-shell .cw-doc { flex: 1; padding: 20px 32px 64px; color: var(--ink); line-height: 1.8; font-size: 14px; }
+.ms-shell .cw-para { border-radius: 6px; outline: 2px dashed transparent; outline-offset: 4px; transition: outline-color .3s; }
+.ms-shell .cw-para.cw-hl { outline-color: var(--ext); }
+.ms-shell .cw-para img { max-width: 100%; }
+
+/* Markdown プレビューの体裁（殻の外に当てない） */
+.ms-shell .cw-doc h1, .ms-shell .cw-doc h2, .ms-shell .cw-doc h3, .ms-shell .cw-doc h4 { font-weight: 700; margin: 1em 0 .4em; line-height: 1.35; }
+.ms-shell .cw-doc h1 { font-size: 1.6em; border-bottom: 1px solid var(--line); padding-bottom: .25em; }
+.ms-shell .cw-doc h2 { font-size: 1.3em; border-bottom: 1px solid var(--line-soft); padding-bottom: .2em; }
+.ms-shell .cw-doc h3 { font-size: 1.12em; }
+.ms-shell .cw-doc p { margin: .6em 0; }
+.ms-shell .cw-doc ul, .ms-shell .cw-doc ol { padding-left: 1.6em; margin: .6em 0; }
+.ms-shell .cw-doc li { margin: .2em 0; }
+.ms-shell .cw-doc code { background: var(--code-inline-bg); padding: 2px 5px; border-radius: 4px; font-family: var(--font-mono); font-size: .9em; }
+.ms-shell .cw-doc pre { background: var(--code-bg); color: var(--code-ink); padding: 12px; border-radius: 8px; overflow-x: auto; margin: .7em 0; }
+.ms-shell .cw-doc pre code { background: transparent; padding: 0; color: inherit; }
+.ms-shell .cw-doc blockquote { border-left: 1px solid var(--accent-line); padding-left: 12px; color: var(--muted); margin: .7em 0; }
+.ms-shell .cw-doc a { color: var(--accent); }
+.ms-shell .cw-doc hr { border: none; border-top: 1px solid var(--line); margin: 1.2em 0; }
+.ms-shell .cw-doc table { border-collapse: collapse; margin: .7em 0; }
+.ms-shell .cw-doc th, .ms-shell .cw-doc td { border: 1px solid var(--line); padding: 6px 8px; font-size: .92em; }
+.ms-shell .cw-doc th { background: var(--pill-bg-weak); }
+.ms-shell .cw-empty { color: var(--muted); font-style: italic; }
+.ms-shell .cw-editor {
+    flex: 1; min-height: 300px; margin: 12px; padding: 12px; resize: none; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--input-bg); color: var(--ink); font: 13px/1.7 var(--font-mono);
+}
+.ms-shell .cw-editor[hidden], .ms-shell .cw-doc[hidden] { display: none; }
+.ms-shell .drop-target { outline: 2px dashed var(--accent); }
+
+/* 資料の「画像」の節 */
+.ms-shell .cw-images { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
+.ms-shell .cw-img-drop { padding: 8px; font-size: 11px; text-align: center; cursor: pointer; }
+.ms-shell .cw-img-drop.over { border-color: var(--accent); }
+.ms-shell .cw-img-list { display: flex; flex-direction: column; gap: 4px; }
+.ms-shell .cw-img { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.ms-shell .cw-img.dragging { opacity: .5; }
+.ms-shell .cw-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); flex-shrink: 0; }
+.ms-shell .cw-img-main { flex: 1; min-width: 0; }
+.ms-shell .cw-img-name { font-size: 12px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-shell .cw-img-sub { font-size: 10px; color: var(--muted); }
+.ms-shell .cw-img-acts { display: flex; gap: 4px; flex-shrink: 0; }
+.ms-shell .cw-img-acts .ms-btn { white-space: nowrap; }
+.ms-shell .cw-img-empty { font-size: 11px; color: var(--muted); }
+.ms-shell .cw-img-empty[hidden] { display: none; }
+.ms-shell .cw-hint { font-size: 10px; line-height: 1.5; color: var(--muted); }
+
+/* 設定を見る（読み取り・画像上限設定） */
+.ms-shell .cw-backdrop { position: fixed; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center; background: var(--overlay-soft); }
+.ms-shell .cw-modal { width: min(440px, calc(100% - 32px)); padding: 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow-modal); display: flex; flex-direction: column; gap: 12px; }
+.ms-shell .cw-modal h3 { font-size: 14px; color: var(--ink); margin: 0; }
+.ms-shell .cw-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.ms-shell .cw-field label { color: var(--muted); font-size: 11px; }
+.ms-shell .cw-ro { padding: 6px 8px; border-radius: 6px; background: var(--input-bg); color: var(--ink); word-break: break-all; }
+.ms-shell .cw-input { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--input-bg); color: var(--ink); font-size: 12px; }
+.ms-shell .cw-modal-acts { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* 殻の外に置くもの: キットが無いときの理由の文 */
+.cw-fatal { margin: 24px; color: var(--err-strong, currentColor); font: 14px/1.6 sans-serif; }

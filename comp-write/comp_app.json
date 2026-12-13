@@ -1,0 +1,16 @@
+{
+  "format": "comp-app/1",
+  "id": "comp-write",
+  "tool_prefix": "comp_write",
+  "label": "comp-write（対話で共同執筆）",
+  "icon": "✍",
+  "summary": "AI とユーザーが 1 つの Markdown 盤面を共有して共同執筆・段落差分の推敲・画像管理・書き出しを行う",
+  "version": "0.1.0",
+  "entry": "comp_write_app",
+  "requires_python": ">=3.11",
+  "ui": {
+    "kit": ["scribe"],
+    "scribe": {"layout": "document"},
+    "window": {"width": 1200, "height": 800}
+  }
+}

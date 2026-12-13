@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -254,6 +255,9 @@ class HomeKeeper:
         self._orphan = False
         self._chat_open = False
         self._sniff_cache: dict[str, tuple[int, float, bool, str | None]] = {}
+        self._layer: Any = getattr(spec.dump_fn, "file_layer", None)
+        self._ids_cache: dict[str, dict[str, Any]] = {}
+        self._assets_done: set[str] = set()
 
         self._want_save = False
         self._saver: asyncio.Task[None] | None = None
@@ -367,7 +371,7 @@ class HomeKeeper:
             data = await self._direct.read(path)
         except HomeIOError:
             return
-        doc, _why = await self._parse(data)
+        doc, _why = await self._parse(data, path=path, home=self._home)
         if doc is None:
             return
         name = self._entry_name(Path(path).name)
@@ -448,7 +452,7 @@ class HomeKeeper:
             data = await self._direct.read(path)
         except HomeIOError:
             return False, None
-        doc, _why = await self._parse(data)
+        doc, _why = await self._parse(data, path=path, home=self._home, others=False)
         doc_id = None
         if doc is not None:
             with contextlib.suppress(Exception):
@@ -456,10 +460,27 @@ class HomeKeeper:
         self._sniff_cache[path] = (size, mtime, doc is not None, doc_id)
         return doc is not None, doc_id
 
-    async def _parse(self, data: bytes) -> tuple[Doc | None, str | None]:
+    async def _parse(
+        self,
+        data: bytes,
+        *,
+        path: str | None = None,
+        home: Home | None = None,
+        others: bool = True,
+    ) -> tuple[Doc | None, str | None]:
         spec = self._spec
+        layer = self._layer
         try:
-            doc = spec.load_fn(data)
+            if layer is None:
+                doc = spec.load_fn(data)
+            else:
+                own: dict[str, Any] | None = None
+                cands: list[dict[str, Any]] = []
+                if path and home is not None:
+                    own, cands = await self._read_ids(path, home, others=others)
+                doc, _how = await asyncio.to_thread(
+                    functools.partial(layer.from_file, data, own, cands, path=path)
+                )
         except Exception as exc:  # noqa: BLE001
             return None, f"読めません（{type(exc).__name__}: {exc}）"
         if spec.sniff is not None:
@@ -470,6 +491,113 @@ class HomeKeeper:
             if not ok:
                 return None, "この形式の文書ではありません"
         return doc, None
+
+    # ------------------------------------------------------------------
+    # Sidecar paragraph-id & asset layer (`dump.file_layer`)
+    # ------------------------------------------------------------------
+    def _ids_folder(self, home: Home) -> Path:
+        h = hashlib.sha256(_norm(home.folder).encode("utf-8")).hexdigest()[:12]
+        return Path(self._app.data_dir) / SCRIBE_DIR / "ids" / h
+
+    @staticmethod
+    def _ids_rel(path: str, home: Home) -> str:
+        try:
+            return os.path.relpath(path, home.folder).replace("\\", "/")
+        except ValueError:
+            return Path(path).name
+
+    def _ids_path(self, path: str, home: Home) -> Path:
+        rel = self._ids_rel(path, home)
+        name = hashlib.sha256(rel.lower().encode("utf-8")).hexdigest()[:16] + ".ids.json"
+        return self._ids_folder(home) / name
+
+    def _file_bytes(self, doc: Doc, path: str | None = None, home: Home | None = None) -> bytes:
+        if self._layer is not None:
+            if path is None:
+                snap = self._board.snapshot()
+                if snap is not None:
+                    path, home = snap.path, snap.home
+            return self._layer.to_file(doc, path=path)[0]
+        return self._spec.dump_fn(doc)
+
+    async def _read_ids(
+        self, path: str, home: Home, *, others: bool = True
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        folder = self._ids_folder(home)
+        own_p = self._ids_path(path, home)
+        rel = self._ids_rel(path, home)
+        obj = await asyncio.to_thread(_read_json, own_p)
+        if isinstance(obj, dict) and isinstance(obj.get("board"), dict) and obj.get("file") == rel:
+            self._ids_cache[_norm(str(own_p))] = obj
+            return obj["board"], []
+        cands: list[dict[str, Any]] = []
+        if isinstance(obj, dict) and isinstance(obj.get("board"), dict):
+            cands.append(obj["board"])
+        if not others or not await asyncio.to_thread(folder.is_dir):
+            return None, cands
+        try:
+            ents = await asyncio.to_thread(_listdir, str(folder))
+        except OSError:
+            ents = []
+        for e in ents:
+            nm = str(e.get("name", ""))
+            if e.get("kind") == "dir" or not nm.endswith(".ids.json") or nm == own_p.name:
+                continue
+            o = await asyncio.to_thread(_read_json, folder / nm)
+            if isinstance(o, dict) and isinstance(o.get("board"), dict):
+                cands.append(o["board"])
+        return None, cands
+
+    async def _keep_ids(self, doc: Doc, path: str | None, home: Home) -> None:
+        if self._layer is None or not path:
+            return
+        try:
+            info = self._layer.to_file(doc)[1]
+        except Exception as exc:  # noqa: BLE001
+            self._log.warning("home: could not keep ids for %s (%s)", path, exc)
+            return
+        p = self._ids_path(path, home)
+        obj = {"file": self._ids_rel(path, home), "board": info}
+        key = _norm(str(p))
+        if self._ids_cache.get(key) == obj:
+            return
+        try:
+            await asyncio.to_thread(_write_json, p, obj)
+            self._ids_cache[key] = obj
+        except OSError as exc:
+            self._log.warning("home: could not write ids file %s (%s)", p, exc)
+
+    async def _write_assets(self, doc: Doc, path: str | None) -> None:
+        fn = getattr(self._layer, "asset_files", None)
+        if fn is None or not path:
+            return
+        try:
+            pairs = await asyncio.to_thread(fn, doc, path)
+        except Exception as exc:  # noqa: BLE001
+            self._log.warning("home: asset_files failed for %s (%s)", path, exc)
+            return
+        for dest, src in pairs:
+            key = _norm(dest)
+            if key in self._assets_done:
+                continue
+            try:
+                if await self._direct.stat(dest) is not None:
+                    self._assets_done.add(key)
+                    continue
+            except HomeIOError:
+                pass
+            try:
+                data = await asyncio.to_thread(Path(src).read_bytes)
+            except OSError as exc:
+                self._assets_done.add(key)
+                self._log.warning("home: asset source missing %s (%s)", src, exc)
+                continue
+            try:
+                await self._direct.write(dest, data)
+            except HomeIOError as exc:
+                self._log.warning("home: could not write asset %s (%s)", dest, exc.text())
+                continue
+            self._assets_done.add(key)
 
     async def open_doc(self, name: str, *, by: Author = "human") -> BoardSnapshot | Refusal:
         if isinstance(name, str) and _importer_for(self._spec, name.strip()) is not None:
@@ -489,7 +617,7 @@ class HomeKeeper:
                 if exc.code == "not_found":
                     return Refusal("not_found", f"『{nm}』は住み家にありません。")
                 return self._refusal(exc)
-            doc, why = await self._parse(data)
+            doc, why = await self._parse(data, path=path, home=home)
             if doc is None:
                 return Refusal("bad_request", f"『{nm}』は開けません: {why}")
             return await self._activate_locked(doc, name=nm, path=path, home=home, by=by, raw=data)
@@ -534,7 +662,7 @@ class HomeKeeper:
             if importer is not None:
                 return await self._import_other_locked(importer, data, path, home, by)
 
-            doc, why = await self._parse(data)
+            doc, why = await self._parse(data, path=path if inside else None, home=home if inside else None)
             if doc is None:
                 return Refusal("bad_request", f"このファイルは取り込めません: {why}{self._importers_hint()}")
 
@@ -607,7 +735,7 @@ class HomeKeeper:
         if not isinstance(path, str) or not path or not os.path.isabs(path):
             return Refusal("bad_request", "path は絶対パスで渡してください。")
         try:
-            data = self._spec.dump_fn(snap.doc)
+            data = self._file_bytes(snap.doc, path, snap.home)
         except Exception as exc:  # noqa: BLE001
             return Refusal("bad_request", f"書き出せません: {exc}")
         try:
@@ -729,7 +857,7 @@ class HomeKeeper:
             data = self._pending_ext
             if data is None or self._halt != "replace_pending":
                 return Refusal("not_found", "取り込み待ちの外の中身はありません。")
-            doc, why = await self._parse(data)
+            doc, why = await self._parse(data, path=snap.path, home=snap.home, others=False)
             if doc is None:
                 return Refusal("bad_request", f"外の中身を読めません: {why}")
             res = await self._board.replace(doc, snap.revision, by="external", summary="外の中身で置き換えた")
@@ -761,12 +889,14 @@ class HomeKeeper:
             nm = self._free_name(base if isinstance(base, str) else "文書", taken, first_plain=True)
             path = self._path_of(nm, home)
             try:
-                data = self._spec.dump_fn(snap.doc)
+                data = self._file_bytes(snap.doc, path, home)
                 await self._direct.write(path, data)
             except Exception as exc:  # noqa: BLE001
                 return Refusal("bad_request", f"保存できません: {exc}")
+            await self._write_assets(snap.doc, path)
+            await self._keep_ids(snap.doc, path, home)
             self._board.set_location(path=path)
-            doc, _ = await self._parse(data)
+            doc, _ = await self._parse(data, path=path, home=home)
             self._home = home
             self._orphan = False
             self._add_notice(f"スクラッチパッドに『{nm}』として保存しました")
@@ -949,7 +1079,7 @@ class HomeKeeper:
         at = iso_at(self._clock.now())
         old = snap.saved
         try:
-            data = self._spec.dump_fn(snap.doc)
+            data = self._file_bytes(snap.doc, snap.path, snap.home)
         except Exception as exc:  # noqa: BLE001
             self._log.warning("home: dump failed for %r (%s)", snap.name, exc)
             self._board.set_saved(SaveState(False, old.revision, at, f"dump: {exc}", old.hash))
@@ -960,6 +1090,8 @@ class HomeKeeper:
         if h == old.hash and not force and not self._file_missing:
             if old.revision != rev or not old.ok:
                 self._board.set_saved(SaveState(True, rev, old.at or at, None, h))
+            await self._write_assets(snap.doc, snap.path)
+            await self._keep_ids(snap.doc, snap.path, snap.home)
             return
         if not _inside(snap.path, snap.home.folder):
             self._board.set_saved(SaveState(False, old.revision, at, "outside home folder", old.hash))
@@ -970,6 +1102,8 @@ class HomeKeeper:
             self._log.warning("home: could not save %r to %s (%s)", snap.name, snap.path, exc.text())
             self._board.set_saved(SaveState(False, old.revision, at, exc.text(), old.hash))
             return
+        await self._write_assets(snap.doc, snap.path)
+        await self._keep_ids(snap.doc, snap.path, snap.home)
         self._file_missing = False
         self._board.set_saved(SaveState(True, rev, at, None, h))
 
@@ -1030,7 +1164,7 @@ class HomeKeeper:
         spec = self._spec
         at = iso_at(self._clock.now())
         saved = snap.saved
-        doc, why = await self._parse(data)
+        doc, why = await self._parse(data, path=snap.path, home=snap.home, others=False)
         if doc is None:
             self._halt = "unreadable"
             self._bad_hash = h
@@ -1045,7 +1179,7 @@ class HomeKeeper:
         old = self._board.doc_at(base_rev) if base_rev >= 1 else None
         if old is not None:
             with contextlib.suppress(Exception):
-                if spec.dump_fn(old) == spec.dump_fn(doc):
+                if self._file_bytes(old, snap.path, snap.home) == self._file_bytes(doc, snap.path, snap.home):
                     self._board.set_saved(SaveState(True, saved.revision, saved.at or at, None, h))
                     return False
 
