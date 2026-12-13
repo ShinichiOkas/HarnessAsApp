@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling>=1.20"]
+build-backend = "hatchling.build"
+
+[project]
+name = "comp-note"
+version = "0.1.0"
+description = "ローカルフォルダの資料を RAG 索引・検索し、引用付きで質問・要約・レポート・FAQ・編集を共同で行うコンパニオンアプリ"
+requires-python = ">=3.11"
+dependencies = [
+    "comp-sdk>=0.1.0",
+]
+
+[project.scripts]
+comp-note = "comp_note_app.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["comp_note_app"]

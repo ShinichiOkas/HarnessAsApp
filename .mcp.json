@@ -15,6 +15,10 @@
     "comp-write": {
       "command": "venv/Scripts/python.exe",
       "args": ["-P", "-m", "comp_write_app", "--workspace", "."]
+    },
+    "comp-note": {
+      "command": "venv/Scripts/python.exe",
+      "args": ["-P", "-m", "comp_note_app", "--workspace", "."]
     }
   }
 }

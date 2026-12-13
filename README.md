@@ -18,6 +18,7 @@ HarnessAsApp/
 ├── comp-sheet/          # コンパニオン第2弾: Excel 表操作・集計・突き合わせ・行バッチ処理（コマンド: comp-sheet）
 ├── comp-slide/          # コンパニオン第3弾: ストーリーボード設計・PowerPoint(PPTX)生成・編集・プレビュー（コマンド: comp-slide）
 ├── comp-write/          # コンパニオン第4弾: Markdown 共同執筆・段落差分編集・画像管理・埋め込み書出（コマンド: comp-write）
+├── comp-note/           # コンパニオン第5弾: ローカル RAG 索引・検索・出典付き要約/レポート/FAQ・共同編集（コマンド: comp-note）
 └── tests/               # SDK および各コンパニオンの自動テストスイート
 ```
 

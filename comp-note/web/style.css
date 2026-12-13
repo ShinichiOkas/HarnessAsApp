@@ -1,0 +1,113 @@
+/* style.css — comp-note の頁の部品。
+ * 区画・ボタン・帯・会話の見た目は殻（comp-scribe.css の .ms-*）とトークン（comp-tokens.css）。
+ * ここは盤の面（帯・段落・直接編集の欄）・引用の札・会話のモードの行と構成の欄・回答の出典カード・
+ * 左「📎 資料」内のソースフォルダの木だけ。色はどれもトークン（直値を書かない）。殻の外に当てない（.ms-shell の下だけ）。 */
+
+/* 盤の面（成果物） */
+.ms-shell .nn-face { display: flex; flex-direction: column; }
+.ms-shell .nn-bar {
+    position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 12px 8px 132px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12px;
+}
+.ms-shell .nn-bar-title { font-weight: 700; color: var(--ink); white-space: nowrap; }
+.ms-shell .nn-grow { flex: 1; }
+.ms-shell .nn-count { color: var(--muted); white-space: nowrap; }
+.ms-shell .nn-toggle { white-space: nowrap; }
+.ms-shell .nn-doc { flex: 1; padding: 20px 32px 64px; color: var(--ink); line-height: 1.8; font-size: 14px; }
+.ms-shell .nn-para { border-radius: 6px; outline: 2px dashed transparent; outline-offset: 4px; transition: outline-color .3s; }
+.ms-shell .nn-para.nn-hl { outline-color: var(--ext); }
+.ms-shell .nn-empty { color: var(--muted); font-style: italic; }
+.ms-shell .nn-editor {
+    flex: 1; min-height: 300px; margin: 12px; padding: 12px; resize: none; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--input-bg); color: var(--ink); font: 13px/1.7 var(--font-mono);
+}
+.ms-shell .nn-editor[hidden], .ms-shell .nn-doc[hidden] { display: none; }
+
+/* 引用の札（[source: 出どころ#段落]） */
+.ms-shell .nn-cite {
+    display: inline-block; margin: 0 2px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--accent-soft); color: var(--accent); font-size: 11px; line-height: 1.6; vertical-align: 1px;
+    cursor: pointer; white-space: nowrap; max-width: 22em; overflow: hidden; text-overflow: ellipsis;
+}
+.ms-shell .nn-cite:hover { border-color: var(--accent); }
+.ms-shell .ms-mat.nn-focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* 会話のモードの行・構成の欄 */
+.ms-shell .nn-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 12px 0; font-size: 11px; }
+.ms-shell .nn-tools-lbl { color: var(--muted); }
+.ms-shell .nn-mode {
+    padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+    font-size: 11px; cursor: pointer;
+}
+.ms-shell .nn-mode.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ms-shell .nn-mode:disabled { opacity: .5; cursor: default; }
+.ms-shell .nn-report { display: flex; flex-direction: column; gap: 3px; padding: 6px 12px 0; font-size: 11px; }
+.ms-shell .nn-report[hidden] { display: none; }
+.ms-shell .nn-report label { color: var(--muted); }
+.ms-shell .nn-report input {
+    padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--input-bg); color: var(--ink); font-size: 12px;
+}
+
+/* 回答の下（出典カード・→ 成果物に追加） */
+.ms-shell .nn-under { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.ms-shell .nn-under-acts { display: flex; gap: 4px; }
+.ms-shell .nn-src {
+    display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--panel); font-size: 11px; color: var(--ink); cursor: pointer;
+}
+.ms-shell .nn-src:hover { border-color: var(--accent); }
+.ms-shell .nn-src-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-shell .nn-src-go { color: var(--accent); white-space: nowrap; }
+
+/* 殻の外に置くもの: キットが無いときの理由の文 */
+.nn-fatal { margin: 24px; color: var(--err-strong, currentColor); font: 14px/1.6 sans-serif; }
+
+/* 左「📎 資料」の中のソースのフォルダの木（web/sources.js）。木そのものはキットの .workspace-tree-panel（差分だけ）。 */
+.ms-shell .nn-sources { padding: 0 0 6px; }
+.ms-shell .nn-sources-h { display: flex; align-items: center; gap: 4px; }
+.ms-shell .nn-sources-h .nn-grow { flex: 1; }
+.ms-shell .nn-fmsg { margin: 4px 8px; padding: 4px 8px; border-radius: 6px; background: var(--err-soft); color: var(--err-strong); font-size: 11px; line-height: 1.5; }
+.ms-shell .nn-manual { margin: 4px 8px 8px; }
+.ms-shell .nn-manual-row { display: flex; gap: 6px; margin-top: 4px; }
+.ms-shell .nn-finput { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--input-bg); color: var(--ink); font-size: 12px; }
+.ms-shell .nn-finput:focus { outline: none; border-color: var(--accent); }
+.ms-shell .nn-fnote { padding: 4px 12px; font-size: 11px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.ms-shell .nn-fnote.err { color: var(--err-strong); }
+.ms-shell .nn-fnote[hidden] { display: none; }
+.ms-shell .nn-folder { margin-bottom: 6px; }
+.ms-shell .nn-folder-head { display: flex; align-items: center; gap: 4px; padding: 4px 12px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.ms-shell .nn-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-shell .nn-folder-count { flex-shrink: 0; font-size: 11px; font-weight: 500; color: var(--muted); }
+.ms-shell .nn-fbtn { flex-shrink: 0; border: none; background: none; cursor: pointer; padding: 2px 4px; border-radius: 4px; color: var(--muted); font-size: 12px; }
+.ms-shell .nn-fbtn:hover { background: var(--pill-bg); color: var(--accent); }
+.ms-shell .nn-prog { padding: 2px 12px 4px; }
+.ms-shell .nn-prog[hidden] { display: none; }
+.ms-shell .nn-prog-bar { height: 4px; border-radius: 4px; background: var(--pill-bg); overflow: hidden; }
+.ms-shell .nn-prog-fill { height: 100%; width: 0; background: var(--accent); }
+.ms-shell .nn-prog-text { margin-top: 2px; font-size: 11px; color: var(--muted); }
+.ms-shell .nn-folder .workspace-tree-panel { flex: none; overflow-y: visible; font-size: 12px; }
+.ms-shell .nn-folder .workspace-tree-panel li.excluded .ctree-name { color: var(--muted); text-decoration: line-through; opacity: .65; }
+.ms-shell .nn-folder .workspace-tree-panel li.is-dir .ctree-caret:not(.spacer) { cursor: pointer; }
+.ms-shell .nn-folder .workspace-tree-panel li.nn-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ms-shell .nn-folder .workspace-tree-panel li .ctree-icon { flex-shrink: 0; }
+.ms-shell .nn-folder .workspace-tree-panel li .ctree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.ms-shell .nn-folder .workspace-tree-panel li .rag-chk { flex-shrink: 0; width: 13px; height: 13px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+.ms-shell .nn-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.ms-shell .nn-dot-indexed { background: var(--ok); }
+.ms-shell .nn-dot-pending { background: var(--warn); }
+.ms-shell .nn-dot-error { background: var(--err); }
+.ms-shell .nn-dot-none { background: var(--line-strong); }
+
+/* Markdown のホバー（頁の外＝body 直下に出すので .ms-shell の下ではない） */
+.nn-md-hover {
+    position: fixed; z-index: 50; width: 520px; max-height: 340px; overflow: auto; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 12px; line-height: 1.6;
+    box-shadow: var(--shadow-pop);
+}
+.nn-md-hover[hidden] { display: none; }
+.nn-md-hover h1, .nn-md-hover h2, .nn-md-hover h3, .nn-md-hover h4 { font-size: 14px; margin: .4em 0 .25em; font-weight: 700; }
+.nn-md-hover p { margin: .35em 0; }
+.nn-md-hover ul, .nn-md-hover ol { margin: .25em 0; padding-left: 1.4em; }
+.nn-md-hover pre { margin: .4em 0; padding: 6px 8px; border-radius: 4px; background: var(--pill-bg-weak); overflow: hidden; }
+.nn-md-hover code { font-size: 11px; }
+.nn-md-hover img { max-width: 100%; border-radius: 4px; }

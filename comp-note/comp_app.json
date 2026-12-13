@@ -1,0 +1,16 @@
+{
+  "format": "comp-app/1",
+  "id": "comp-note",
+  "tool_prefix": "comp_note",
+  "label": "comp-note（フォルダでノート・RAG）",
+  "icon": "📓",
+  "summary": "ローカルフォルダの資料を RAG 索引・検索し、引用付きで質問・要約・レポート・FAQ・編集を共同で行う",
+  "version": "0.1.0",
+  "entry": "comp_note_app",
+  "requires_python": ">=3.11",
+  "ui": {
+    "kit": ["scribe"],
+    "scribe": {"layout": "document"},
+    "window": {"width": 1400, "height": 900}
+  }
+}
