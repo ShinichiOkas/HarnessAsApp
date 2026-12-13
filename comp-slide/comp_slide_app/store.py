@@ -516,6 +516,7 @@ def render_for_llm(doc: Doc, focus: str = "") -> str:
         f"- goal: {d['goal'] or '（未設定）'}",
         f"- audience: {d['audience'] or '（未設定）'}",
         f"- style: theme={st.get('theme', 'clean')}, aspect={st.get('aspect', '16:9')}, font={st.get('font', 'Meiryo UI')}",
+        f"- pptx_path: {ds.get('pptx_path') or '（comp_slide_deck(action=\"state\") で確認可能）'}",
         f"- PPTX: {ds.get('slide_count', 0)} 枚（{ds.get('width_in', 13.333)}×{ds.get('height_in', 7.5)} in / renderer={ds.get('renderer') or '未描画'}）",
     ]
     layouts = ds.get("layouts") or []
@@ -540,7 +541,7 @@ def render_for_llm(doc: Doc, focus: str = "") -> str:
 
     lines.append(f"\n## 現在の PPTX スライド（{len(slides)} 枚）")
     if not slides:
-        lines.append("（スライドなし。`comp_slide_deck(action='build_from_storyboard')` または `operations` で作成できます）")
+        lines.append("（スライドなし。自由制作レーンで pptx_path を直接生成して `comp_slide_deck(action='sync')`、または `operations` / ラフ用 `build_from_storyboard` で作成できます）")
     else:
         for sl in slides:
             no = sl.get("no", "?")
@@ -561,7 +562,11 @@ OPS_DOC = """盤（ホワイトボード）の操作 op:
 - カード更新: {"action": "sb_update", "sb_id": "sb_xxxx", "patch": {"title": "...", "points": [...]}}
 - カード削除: {"action": "sb_delete", "sb_id": "sb_xxxx"}
 - カード移動: {"action": "sb_move", "sb_id": "sb_xxxx", "to_index": 0}
-PPTX 実体の編集・一括生成は `comp_slide_deck`、PNG レンダリングと品質検査は `comp_slide_preview` を使用してください。"""
+
+## Dual-Lane 編集ガイド
+- **自由制作レーン（新規作成・大幅リデザイン推奨）**: 親エージェントが素の python-pptx や図版生成で自由に `.pptx` を直接作成／上書きし、`comp_slide_deck(action="sync")`（または `source_path` 指定）で共有 GUI 反映＋PNG プレビュー描画＋品質検査を一括実行する。
+- **安全差分レーン（既存資料・人間手直し後の微修正）**: `comp_slide_deck(action="operations")` で保護要素を守りながら差分編集する。
+- `build_from_storyboard` は超速ラフ下書き用の任意オプション。視覚確認・品質検査は `comp_slide_preview` を使用。"""
 
 
 # ---------------------------------------------------------------------------
@@ -622,6 +627,7 @@ def sync_deck_summary(
         slides_out.append(entry)
 
     summary: dict[str, Any] = {
+        "pptx_path": str(pptx_path),
         "slide_count": int(info.get("slide_count", len(slides_out))),
         "width_in": info.get("width_in", 13.333),
         "height_in": info.get("height_in", 7.5),

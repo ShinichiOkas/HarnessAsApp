@@ -218,14 +218,64 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
     app.expertise(
         name="スライド設計者",
         system=(
-            "ユーザーと 1 つのスライド GUI を共有し、ストーリーボード設計・PowerPoint(PPTX) 生成・"
-            "精密編集・PNG プレビュー確認・品質検査を共同で行う。"
-            "まずストーリーボードで章立てと要点を合意し、`comp_slide_deck(action='build_from_storyboard')` で一括生成、"
-            "続けて `comp_slide_deck(action='operations')` でレイアウトや図表を磨き、"
-            "`comp_slide_preview` で視覚確認と品質検査を行う。"
+            "ユーザーと 1 つのスライド GUI を共有する Dual-Lane 設計で共同作業を行う。"
+            "ストーリーボードは『構成・要点・台本の合意ボード』として使い、"
+            "新規作成・大幅リデザインは親エージェントの自由制作レーン（素の python-pptx や図版生成で自由に .pptx を作成）→ "
+            "`comp_slide_deck(action='sync')` で共有 GUI 反映＋PNG プレビュー描画＋品質検査を回す。"
+            "既存 PPTX や人間が手直しした後の細部修正は安全差分レーン（`comp_slide_deck(action='operations')`）で保護要素を守りながら編集する。"
+            "`build_from_storyboard` は超速ラフ下書き専用の任意オプションとする。"
         ),
         ops_doc=S.OPS_DOC,
     )
+
+    known_pptx_sigs: dict[str, tuple[int, int]] = {}
+    watch_task: list[asyncio.Task[Any]] = []
+
+    def _file_sig(p: Path) -> tuple[int, int] | None:
+        try:
+            st = p.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _record_pptx_sig(doc_id: str, p: Path) -> None:
+        sig = _file_sig(p)
+        if sig is not None:
+            known_pptx_sigs[doc_id] = sig
+
+    async def _watch_pptx_loop() -> None:
+        """外部（親エージェントの直接書き込み・PowerPoint 保存）による deck.pptx 更新を自動反映する。"""
+        while True:
+            try:
+                await asyncio.sleep(2.0)
+                snap = app.board.snapshot()
+                if snap is None:
+                    continue
+                p = S.pptx_path_for(app.data_dir, snap.doc_id)
+                sig = _file_sig(p)
+                if sig is None:
+                    continue
+                prev = known_pptx_sigs.get(snap.doc_id)
+                if prev is None:
+                    known_pptx_sigs[snap.doc_id] = sig
+                    continue
+                if sig != prev:
+                    known_pptx_sigs[snap.doc_id] = sig
+                    try:
+                        await _commit_deck_summary(
+                            app,
+                            render=True,
+                            renderer="auto",
+                            by="human",
+                            note="PPTX ファイルの外部更新を自動反映",
+                        )
+                        _record_pptx_sig(snap.doc_id, p)
+                    except Exception:  # noqa: BLE001
+                        app.logger.debug("auto-sync skipped for %s (likely mid-write)", p)
+            except asyncio.CancelledError:
+                break
+            except Exception:  # noqa: BLE001
+                app.logger.debug("pptx watcher tick error", exc_info=True)
 
     @app.on_start
     async def _on_start() -> None:
@@ -237,8 +287,11 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         if snap is not None:
             try:
                 await _commit_deck_summary(app, render=False, by="human", note="初期同期")
+                _record_pptx_sig(snap.doc_id, S.pptx_path_for(app.data_dir, snap.doc_id))
             except Exception:  # noqa: BLE001
                 app.logger.exception("initial deck summary sync failed")
+        if os.environ.get("COMP_SLIDE_WATCH", "1").strip().lower() not in ("0", "false", "off"):
+            watch_task.append(asyncio.create_task(_watch_pptx_loop()))
 
     # ------------------------------------------------------------------
     # 固有 MCP ツール 1: comp_slide_deck
@@ -255,8 +308,14 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         output_path: str = "",
         renderer: str = "auto",
     ) -> dict[str, Any]:
-        """PPTX デッキの検査・操作・ストーリーボード一括生成・取込／書出を行う（action: state / operations / build_from_storyboard / import_pptx / export_pptx / help）。"""
-        from .deck import OperationError, apply_deck_operations, inspect_deck, list_supported_actions
+        """PPTX デッキの検査・同期（自由制作レーン反映）・安全差分操作・ラフ一括生成・取込／書出を行う（action: state / sync / operations / build_from_storyboard / import_pptx / export_pptx / help）。"""
+        from .deck import (
+            OperationError,
+            apply_deck_operations,
+            check_deck_quality,
+            inspect_deck,
+            list_supported_actions,
+        )
 
         act = str(action or "state").strip().lower()
 
@@ -273,6 +332,45 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 "doc_id": snap.doc_id,
                 "pptx_path": str(pptx_path),
                 "deck": info,
+            }
+
+        if act == "sync":
+            raw_src = str(source_path or "").strip().strip('"')
+            if raw_src:
+                src = Path(raw_src)
+                if not src.is_file() or src.suffix.lower() != ".pptx":
+                    raise ToolRefused(f"同期元の .pptx ファイルが見つかりません: {source_path}")
+                pptx_path.parent.mkdir(parents=True, exist_ok=True)
+                if src.resolve() != pptx_path.resolve():
+                    await asyncio.to_thread(shutil.copy2, src, pptx_path)
+            by = "human" if caller == "human" else "agent"
+            summary, new_rev = await _commit_deck_summary(
+                app,
+                render=True,
+                renderer=renderer,
+                by=by,
+                note="自由制作レーンの PPTX を同期・再描画",
+            )
+            _record_pptx_sig(snap.doc_id, pptx_path)
+            quality = await asyncio.to_thread(check_deck_quality, pptx_path)
+            images = [
+                {
+                    "no": sl.get("no"),
+                    "path": sl.get("preview_path", ""),
+                    "preview_url": sl.get("preview_url", ""),
+                }
+                for sl in (summary.get("slides") or [])
+            ]
+            return {
+                "ok": True,
+                "doc_id": snap.doc_id,
+                "pptx_path": str(pptx_path),
+                "slide_count": summary.get("slide_count", len(images)),
+                "renderer": summary.get("renderer", ""),
+                "images": images,
+                "quality": quality,
+                "deck_summary": summary,
+                "revision": new_rev,
             }
 
         if act == "operations":
@@ -299,6 +397,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 by=by,
                 note=f"PPTX を編集（{len(operations)} 操作）",
             )
+            _record_pptx_sig(snap.doc_id, pptx_path)
             return {
                 "ok": True,
                 "result": res,
@@ -307,13 +406,15 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             }
 
         if act == "build_from_storyboard":
-            return await _build_from_storyboard_impl(
+            out = await _build_from_storyboard_impl(
                 app,
                 caller=caller,
                 replace=bool(replace),
                 theme=theme,
                 renderer=renderer,
             )
+            _record_pptx_sig(snap.doc_id, pptx_path)
+            return out
 
         if act == "import_pptx":
             src = Path(str(source_path or "").strip().strip('"'))
@@ -329,10 +430,13 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 by=by,
                 note=f"PPTX を取り込み: {src.name}",
             )
+            _record_pptx_sig(snap.doc_id, pptx_path)
+            quality = await asyncio.to_thread(check_deck_quality, pptx_path)
             return {
                 "ok": True,
                 "source_path": str(src),
                 "pptx_path": str(pptx_path),
+                "quality": quality,
                 "deck_summary": summary,
                 "revision": new_rev,
             }
@@ -356,7 +460,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             }
 
         raise ToolRefused(
-            f"未対応の action です: {action!r}（state / operations / build_from_storyboard / import_pptx / export_pptx / help）"
+            f"未対応の action です: {action!r}（state / sync / operations / build_from_storyboard / import_pptx / export_pptx / help）"
         )
 
     # ------------------------------------------------------------------

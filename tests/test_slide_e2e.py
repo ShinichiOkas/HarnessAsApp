@@ -232,7 +232,25 @@ async def test_comp_slide_stdio_mcp_storyboard_pptx_preview_and_gui_e2e(tmp_path
             assert res_insp["ok"] is True
             assert res_insp["quality"]["slide_count"] == 3
 
-            # 8. Export PPTX to workspace
+            # 8. Dual-Lane Free-Form Craft test: directly overwrite deck.pptx with python-pptx and call action="sync"
+            free_prs = Presentation()
+            free_prs.slide_width = prs2.slide_width
+            free_prs.slide_height = prs2.slide_height
+            free_sl = free_prs.slides.add_slide(free_prs.slide_layouts[6])
+            tb = free_sl.shapes.add_textbox(914400, 914400, 9144000, 1828800)
+            tb.text_frame.text = "自由制作レーンで直接生成したスライド"
+            free_prs.save(str(pptx_path))
+
+            res_sync = _parse_mcp_result(
+                await session.call_tool("comp_slide_deck", {"action": "sync", "renderer": "pillow"})
+            )
+            assert res_sync["ok"] is True
+            assert res_sync["slide_count"] == 1
+            assert len(res_sync["images"]) == 1
+            assert Path(res_sync["images"][0]["path"]).is_file()
+            assert res_sync["quality"]["slide_count"] == 1
+
+            # Restore 3-slide exported deck check via export_pptx
             export_path = workspace / "exported_deck.pptx"
             res_exp = _parse_mcp_result(
                 await session.call_tool(
@@ -242,7 +260,7 @@ async def test_comp_slide_stdio_mcp_storyboard_pptx_preview_and_gui_e2e(tmp_path
             )
             assert res_exp["ok"] is True
             assert export_path.is_file()
-            assert len(Presentation(str(export_path)).slides) == 3
+            assert len(Presentation(str(export_path)).slides) == 1
 
             # 9. Verify GUI HTTP server, all assets, served preview PNG, and live comp_slide_listen wakeup
             info = _find_instance_info(comp_home)
