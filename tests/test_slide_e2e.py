@@ -262,7 +262,85 @@ async def test_comp_slide_stdio_mcp_storyboard_pptx_preview_and_gui_e2e(tmp_path
             assert export_path.is_file()
             assert len(Presentation(str(export_path)).slides) == 1
 
-            # 9. Verify GUI HTTP server, all assets, served preview PNG, and live comp_slide_listen wakeup
+            # 8.5 Media pipeline E2E: glossary + script markup + voices + TTS (mock) + video (mock) + verify
+            res_g_add = _parse_mcp_result(
+                await session.call_tool(
+                    "comp_slide_preview",
+                    {
+                        "action": "glossary",
+                        "sub_action": "add",
+                        "term": "MCP",
+                        "reading": "エムシーピー",
+                        "note": "Model Context Protocol",
+                    },
+                )
+            )
+            assert res_g_add["ok"] is True
+
+            res_script_set = _parse_mcp_result(
+                await session.call_tool(
+                    "comp_slide_preview",
+                    {
+                        "action": "script",
+                        "sub_action": "set",
+                        "slide_no": 1,
+                        "text": "こんにちは。[間0.5秒] **MCP** を使った {自由制作|じゆうせいさく} スライドです。",
+                    },
+                )
+            )
+            assert res_script_set["ok"] is True
+            assert res_script_set["slides"][0]["issues"] == []
+            assert "エムシーピー" in res_script_set["slides"][0]["plain_text"]
+            assert "じゆうせいさく" in res_script_set["slides"][0]["plain_text"]
+
+            res_voices = _parse_mcp_result(
+                await session.call_tool(
+                    "comp_slide_preview",
+                    {"action": "voices", "voice": "ja-JP-NanamiNeural", "rate": 5, "pitch": 0},
+                )
+            )
+            assert res_voices["ok"] is True
+            assert res_voices["voice"]["voice"] == "ja-JP-NanamiNeural"
+
+            res_tts = _parse_mcp_result(
+                await session.call_tool(
+                    "comp_slide_preview",
+                    {"action": "tts", "backend": "mock"},
+                )
+            )
+            assert res_tts["ok"] is True
+            assert res_tts["synthesized"] == 1
+            audio_url = res_tts["slides"][0]["audio_url"]
+            assert audio_url.startswith("/_sdk/data/media/")
+
+            # Second TTS call should hit cache
+            res_tts2 = _parse_mcp_result(
+                await session.call_tool(
+                    "comp_slide_preview",
+                    {"action": "tts", "backend": "mock"},
+                )
+            )
+            assert res_tts2["ok"] is True
+            assert res_tts2["cached"] == 1
+
+            mp4_out = workspace / "demo_video.mp4"
+            res_vid = _parse_mcp_result(
+                await session.call_tool(
+                    "comp_slide_preview",
+                    {"action": "video", "backend": "mock", "output_path": str(mp4_out)},
+                )
+            )
+            assert res_vid["ok"] is True
+            assert mp4_out.is_file() and mp4_out.stat().st_size > 0
+            assert res_vid["video_url"].startswith("/_sdk/data/media/")
+
+            res_ver = _parse_mcp_result(
+                await session.call_tool("comp_slide_preview", {"action": "verify"})
+            )
+            assert res_ver["ok"] is True
+            assert res_ver["video"]["exists"] is True
+
+            # 9. Verify GUI HTTP server, all assets, served preview PNG, served audio, and live comp_slide_listen wakeup
             info = _find_instance_info(comp_home)
             gui_url = info["gui_url"].rstrip("/")
             async with httpx.AsyncClient() as gui:

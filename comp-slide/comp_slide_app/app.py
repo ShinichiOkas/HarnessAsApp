@@ -201,6 +201,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
     app = App(base, environ=environ)
     app.gui(base / "web", open_on_start=False)
     app.serve_data("previews", S.previews_dir(app.data_dir))
+    app.serve_data("media", app.data_dir / "media")
 
     app.whiteboard(
         format=S.FORMAT_NAME,
@@ -281,6 +282,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
     async def _on_start() -> None:
         S.decks_dir(app.data_dir).mkdir(parents=True, exist_ok=True)
         S.previews_dir(app.data_dir).mkdir(parents=True, exist_ok=True)
+        (app.data_dir / "media").mkdir(parents=True, exist_ok=True)
         if app.board.snapshot() is None:
             await _open_first_deck(app)
         snap = app.board.snapshot()
@@ -474,9 +476,22 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         renderer: str = "auto",
         width: int = 1280,
         height: int = 720,
+        sub_action: str = "",
+        slide_no: int = 0,
+        text: str = "",
+        term: str = "",
+        reading: str = "",
+        note: str = "",
+        voice: str = "",
+        rate: int | None = None,
+        pitch: int | None = None,
+        force: bool = False,
+        locale: str = "ja",
+        output_path: str = "",
+        backend: str = "auto",
     ) -> dict[str, Any]:
-        """スライドの PNG プレビュー生成（render）と品質検査（inspect）を行う。"""
-        from .deck import check_deck_quality
+        """スライドの PNG プレビュー（render）・品質検査（inspect）・台本（script）・読み辞書（glossary）・声設定（voices）・音声合成（tts）・動画作成（video）・メディア検証（verify）を行う。"""
+        from .deck import OperationError, apply_deck_operations, check_deck_quality
         from .preview import render_deck_previews
 
         act = str(action or "render").strip().lower()
@@ -534,7 +549,172 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 "quality": quality,
             }
 
-        raise ToolRefused(f"未対応の action です: {action!r}（render / inspect）")
+        if act == "script":
+            from .media import SYNTAX_SUMMARY, get_script_report
+
+            sub = str(sub_action or "").strip().lower()
+            no = int(slide_no or 0)
+            if no > 0 and (sub == "set" or text != ""):
+                try:
+                    await asyncio.to_thread(
+                        apply_deck_operations,
+                        pptx_path,
+                        [{"action": "set_notes", "slide_no": no, "text": str(text)}],
+                        dry_run=False,
+                    )
+                except OperationError as exc:
+                    raise ToolRefused(str(exc)) from None
+                by = "human" if caller == "human" else "agent"
+                await _commit_deck_summary(
+                    app,
+                    render=False,
+                    by=by,
+                    note=f"スライド #{no} の台本を更新",
+                )
+                _record_pptx_sig(snap.doc_id, pptx_path)
+            report = await asyncio.to_thread(get_script_report, pptx_path, app.data_dir, snap.doc_id)
+            out = dict(report) if isinstance(report, dict) else {"report": report}
+            out.setdefault("ok", True)
+            out.setdefault("doc_id", snap.doc_id)
+            out.setdefault("syntax_summary", SYNTAX_SUMMARY)
+            return out
+
+        if act == "glossary":
+            from .media import (
+                GlossaryError,
+                add_glossary_entry,
+                delete_glossary_entry,
+                list_glossary,
+                update_glossary_entry,
+            )
+
+            sub = str(sub_action or "list").strip().lower()
+            try:
+                if sub in ("", "list"):
+                    entries = await asyncio.to_thread(list_glossary, app.data_dir)
+                    return {"ok": True, "entries": entries}
+                if sub == "add":
+                    entry = await asyncio.to_thread(
+                        add_glossary_entry,
+                        app.data_dir,
+                        str(term or ""),
+                        str(reading or ""),
+                        str(note or ""),
+                    )
+                elif sub == "update":
+                    entry = await asyncio.to_thread(
+                        update_glossary_entry,
+                        app.data_dir,
+                        str(term or ""),
+                        str(reading or ""),
+                        str(note or ""),
+                    )
+                elif sub == "delete":
+                    entry = await asyncio.to_thread(
+                        delete_glossary_entry,
+                        app.data_dir,
+                        str(term or ""),
+                    )
+                else:
+                    raise ToolRefused(
+                        f"未対応の glossary sub_action です: {sub_action!r}（list / add / update / delete）"
+                    )
+            except GlossaryError as exc:
+                raise ToolRefused(str(exc)) from None
+            entries = await asyncio.to_thread(list_glossary, app.data_dir)
+            return {"ok": True, "entry": entry, "entries": entries}
+
+        if act == "voices":
+            from .media import list_voices, load_voice_settings, save_voice_settings, validate_voice_settings
+
+            safe_id = S._safe_doc_id(snap.doc_id)
+            tts_dir = app.data_dir / "media" / safe_id / "tts"
+            current = await asyncio.to_thread(load_voice_settings, tts_dir)
+            cur_d = current.to_dict()
+            v_str = str(voice or "").strip()
+            if v_str or rate is not None or pitch is not None:
+                new_voice = v_str or str(cur_d.get("voice") or "ja-JP-NanamiNeural")
+                new_rate = int(rate) if rate is not None else int(cur_d.get("rate") or 0)
+                new_pitch = int(pitch) if pitch is not None else int(cur_d.get("pitch") or 0)
+                try:
+                    vs = validate_voice_settings(new_voice, new_rate, new_pitch)
+                except ValueError as exc:
+                    raise ToolRefused(str(exc)) from None
+                await asyncio.to_thread(save_voice_settings, tts_dir, vs)
+                current = vs
+            voices = await list_voices(locale=str(locale or "ja"))
+            return {
+                "ok": True,
+                "doc_id": snap.doc_id,
+                "voice": current.to_dict(),
+                "voices": voices,
+            }
+
+        if act == "tts":
+            from .media import synthesize_deck
+
+            res = await synthesize_deck(
+                pptx_path,
+                app.data_dir,
+                snap.doc_id,
+                voice=(str(voice or "").strip() or None),
+                rate=int(rate) if rate is not None else None,
+                pitch=int(pitch) if pitch is not None else None,
+                slide_numbers=slide_numbers,
+                force=bool(force),
+                backend=str(backend or "auto"),
+            )
+            safe_id = S._safe_doc_id(snap.doc_id)
+            stamp = str(int(time.time() * 1000))
+            if isinstance(res, dict):
+                for list_key in ("slides", "items", "results", "files"):
+                    entries = res.get(list_key)
+                    if isinstance(entries, list):
+                        for item in entries:
+                            if not isinstance(item, dict):
+                                continue
+                            fname = str(
+                                item.get("audio_filename")
+                                or item.get("filename")
+                                or (Path(item["audio_path"]).name if item.get("audio_path") else "")
+                            ).strip()
+                            if fname and not item.get("audio_url"):
+                                item["audio_url"] = f"/_sdk/data/media/{safe_id}/tts/{fname}?v={stamp}"
+            return res
+
+        if act == "video":
+            from .media import render_deck_video
+
+            raw_out = str(output_path or "").strip().strip('"')
+            out_p = Path(raw_out) if raw_out else None
+            res = await asyncio.to_thread(
+                render_deck_video,
+                pptx_path,
+                app.data_dir,
+                snap.doc_id,
+                output_path=out_p,
+                height=int(height or 720),
+                backend=str(backend or "auto"),
+            )
+            if isinstance(res, dict):
+                safe_id = S._safe_doc_id(snap.doc_id)
+                stamp = str(int(time.time() * 1000))
+                fname = str(
+                    res.get("filename")
+                    or (Path(res["video_path"]).name if res.get("video_path") else "")
+                ).strip()
+                if fname and not res.get("video_url"):
+                    res["video_url"] = f"/_sdk/data/media/{safe_id}/video/{fname}?v={stamp}"
+            return res
+
+        if act == "verify":
+            from .media import verify_deck_media
+
+            return await asyncio.to_thread(verify_deck_media, pptx_path, app.data_dir, snap.doc_id)
+
+        raise ToolRefused(
+            f"未対応の action です: {action!r}（render / inspect / script / glossary / voices / tts / video / verify）"
+        )
 
     # ------------------------------------------------------------------
     # GUI 専用ツール（@app.human_tool — MCP には公開しない）
@@ -625,5 +805,171 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             prefix = f"[GUI 相談: {snap.name} ({mode})]"
         full = f"{prefix} {msg}" if msg else f"{prefix} 現在のスライドを確認・改善してください。"
         return await app.notify_agent(full, speaker="human", wake_listener=True)
+
+    @app.human_tool
+    async def comp_slide_media_state(caller: str) -> dict[str, Any]:
+        """GUI 表示用の台本・声設定・音声キャッシュ・読み辞書・最新動画の状態を返す。"""
+        from .media import get_media_state
+
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+        state = await asyncio.to_thread(get_media_state, pptx_path, app.data_dir, snap.doc_id)
+        out = dict(state) if isinstance(state, dict) else {"state": state}
+        out.setdefault("ok", True)
+        out.setdefault("doc_id", snap.doc_id)
+        return out
+
+    @app.human_tool
+    async def comp_slide_script_save(
+        caller: str,
+        slide_no: int,
+        text: str,
+    ) -> dict[str, Any]:
+        """指定スライドの台本（スピーカーノート）を PPTX へ保存し、最新のメディア状態を返す。"""
+        from .deck import OperationError, apply_deck_operations
+        from .media import get_media_state
+
+        no = int(slide_no or 0)
+        if no <= 0:
+            raise ToolRefused("slide_no は 1 以上のスライド番号を指定してください。")
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+        try:
+            await asyncio.to_thread(
+                apply_deck_operations,
+                pptx_path,
+                [{"action": "set_notes", "slide_no": no, "text": str(text)}],
+                dry_run=False,
+            )
+        except OperationError as exc:
+            raise ToolRefused(str(exc)) from None
+        await _commit_deck_summary(
+            app,
+            render=False,
+            by="human",
+            note=f"スライド #{no} の台本を保存",
+        )
+        _record_pptx_sig(snap.doc_id, pptx_path)
+        state = await asyncio.to_thread(get_media_state, pptx_path, app.data_dir, snap.doc_id)
+        out = dict(state) if isinstance(state, dict) else {"state": state}
+        out.setdefault("ok", True)
+        out.setdefault("doc_id", snap.doc_id)
+        return out
+
+    @app.human_tool
+    async def comp_slide_glossary_op(
+        caller: str,
+        sub_action: str,
+        term: str = "",
+        reading: str = "",
+        note: str = "",
+    ) -> dict[str, Any]:
+        """GUI から読み辞書（glossary）を操作し、最新一覧を返す。"""
+        from .media import (
+            GlossaryError,
+            add_glossary_entry,
+            delete_glossary_entry,
+            list_glossary,
+            update_glossary_entry,
+        )
+
+        sub = str(sub_action or "list").strip().lower()
+        try:
+            if sub in ("", "list"):
+                entries = await asyncio.to_thread(list_glossary, app.data_dir)
+                return {"ok": True, "entries": entries}
+            if sub == "add":
+                entry = await asyncio.to_thread(
+                    add_glossary_entry,
+                    app.data_dir,
+                    str(term or ""),
+                    str(reading or ""),
+                    str(note or ""),
+                )
+            elif sub == "update":
+                entry = await asyncio.to_thread(
+                    update_glossary_entry,
+                    app.data_dir,
+                    str(term or ""),
+                    str(reading or ""),
+                    str(note or ""),
+                )
+            elif sub == "delete":
+                entry = await asyncio.to_thread(
+                    delete_glossary_entry,
+                    app.data_dir,
+                    str(term or ""),
+                )
+            else:
+                raise ToolRefused(
+                    f"未対応の glossary sub_action です: {sub_action!r}（list / add / update / delete）"
+                )
+        except GlossaryError as exc:
+            raise ToolRefused(str(exc)) from None
+        entries = await asyncio.to_thread(list_glossary, app.data_dir)
+        return {"ok": True, "entry": entry, "entries": entries}
+
+    @app.human_tool
+    async def comp_slide_tts_run(
+        caller: str,
+        voice: str = "",
+        rate: int = 0,
+        pitch: int = 0,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """GUI から差分音声合成（TTS）を実行し、最新のメディア状態を返す。"""
+        from .media import get_media_state, synthesize_deck
+
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+        tts_res = await synthesize_deck(
+            pptx_path,
+            app.data_dir,
+            snap.doc_id,
+            voice=(str(voice or "").strip() or None),
+            rate=int(rate),
+            pitch=int(pitch),
+            force=bool(force),
+        )
+        state = await asyncio.to_thread(get_media_state, pptx_path, app.data_dir, snap.doc_id)
+        out = dict(state) if isinstance(state, dict) else {"state": state}
+        out["tts_result"] = tts_res
+        out["doc_id"] = snap.doc_id
+        if isinstance(tts_res, dict) and tts_res.get("ok") is False:
+            out["ok"] = False
+            out["error"] = tts_res.get("error") or tts_res.get("message") or "音声合成に失敗しました"
+        else:
+            out["ok"] = True
+        return out
+
+    @app.human_tool
+    async def comp_slide_video_run(
+        caller: str,
+        output_path: str = "",
+    ) -> dict[str, Any]:
+        """GUI から動画 MP4 を生成し、最新のメディア状態を返す。"""
+        from .media import get_media_state, render_deck_video
+
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+        raw_out = str(output_path or "").strip().strip('"')
+        out_p = Path(raw_out) if raw_out else None
+        vid_res = await asyncio.to_thread(
+            render_deck_video,
+            pptx_path,
+            app.data_dir,
+            snap.doc_id,
+            output_path=out_p,
+        )
+        state = await asyncio.to_thread(get_media_state, pptx_path, app.data_dir, snap.doc_id)
+        out = dict(state) if isinstance(state, dict) else {"state": state}
+        out["video_result"] = vid_res
+        out["doc_id"] = snap.doc_id
+        if isinstance(vid_res, dict) and vid_res.get("ok") is False:
+            out["ok"] = False
+            out["error"] = vid_res.get("error") or vid_res.get("message") or "動画作成に失敗しました"
+        else:
+            out["ok"] = True
+        return out
 
     return app

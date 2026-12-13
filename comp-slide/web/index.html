@@ -17,6 +17,8 @@
     <div class="pal-tabs" role="tablist">
       <button type="button" class="pal-tab active" id="tabSlides" data-mode="slide" role="tab">スライド</button>
       <button type="button" class="pal-tab" id="tabStoryboard" data-mode="storyboard" role="tab">ストーリーボード</button>
+      <button type="button" class="pal-tab" id="tabScript" data-mode="script" role="tab">🎙 台本・音声</button>
+      <button type="button" class="pal-tab" id="tabGlossary" data-mode="glossary" role="tab">📖 読み辞書</button>
     </div>
     <div class="pal-actions" id="palActions">
       <button type="button" class="btn sm primary" id="palAddCardBtn" style="display:none">＋ カード追加</button>
@@ -121,6 +123,131 @@
             <span>スピーカーノート / 話し方メモ</span>
             <textarea class="inp sb-ta" id="sbScriptTa" rows="3" placeholder="発表時のトークスクリプトや補足メモ"></textarea>
           </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- 台本・音声モード -->
+    <div class="media-view hidden" id="scriptView">
+      <div class="voice-bar">
+        <label class="voice-field">
+          <span>音声</span>
+          <select class="inp sm" id="voiceSel" title="読み上げ音声">
+            <option value="ja-JP-NanamiNeural">Nanami (女性・標準)</option>
+            <option value="ja-JP-KeitaNeural">Keita (男性・標準)</option>
+            <option value="ja-JP-AoiNeural">Aoi (女性)</option>
+            <option value="ja-JP-DaichiNeural">Daichi (男性)</option>
+            <option value="ja-JP-MayuNeural">Mayu (女性)</option>
+            <option value="ja-JP-NaokiNeural">Naoki (男性)</option>
+            <option value="ja-JP-ShioriNeural">Shiori (女性)</option>
+          </select>
+        </label>
+        <label class="voice-field">
+          <span>話速(%)</span>
+          <input type="number" class="inp sm voice-num" id="voiceRateInp" value="0" min="-50" max="100" step="5">
+        </label>
+        <label class="voice-field">
+          <span>高さ(Hz)</span>
+          <input type="number" class="inp sm voice-num" id="voicePitchInp" value="0" min="-50" max="50" step="2">
+        </label>
+        <span class="tsep"></span>
+        <button type="button" class="btn sm primary" id="ttsRunBtn" title="全スライドの台本を差分音声合成">🔊 音声合成</button>
+        <button type="button" class="btn sm accent" id="videoRunBtn" title="スライド画像と音声から MP4 動画を作成">🎬 動画作成 (MP4)</button>
+        <span class="sp"></span>
+        <button type="button" class="btn sm" id="mediaReloadBtn" title="台本・音声の状態を再読込">↻ 更新</button>
+      </div>
+
+      <div class="video-info-bar hidden" id="videoInfoBar">
+        <span class="chip ok">🎬 最新動画</span>
+        <span class="video-info-name" id="videoInfoName"></span>
+        <span class="muted video-info-meta" id="videoInfoMeta"></span>
+        <button type="button" class="btn sm" id="videoToggleBtn">▶ プレビュー表示</button>
+      </div>
+      <div class="video-player-wrap hidden" id="videoPlayerWrap">
+        <video id="videoPlayer" class="video-player" controls preload="metadata"></video>
+      </div>
+
+      <div class="script-editor-wrap" id="scriptEditorWrap">
+        <div class="sb-empty hidden" id="scriptEmpty">
+          <p>スライドがありません。先にスライドを作成・同期してください。</p>
+        </div>
+        <div class="script-card hidden" id="scriptCard">
+          <div class="script-head">
+            <span class="chip info" id="scriptSlideBadge">#1</span>
+            <span class="script-slide-title" id="scriptSlideTitle"></span>
+            <span class="chip" id="scriptAudioStatus">未合成</span>
+            <span class="sp"></span>
+            <button type="button" class="btn sm primary" id="scriptSaveBtn">💾 台本を保存</button>
+          </div>
+
+          <div class="syntax-hint" id="scriptSyntaxHint">
+            マークアップ記法ヒント: 間 [pause:0.5s] / 読み指定 {用語|よみ} / 話速調整 等に対応します。
+          </div>
+
+          <label class="sb-field">
+            <span>スライド台本（スピーカーノート）</span>
+            <textarea class="inp script-ta" id="scriptTa" rows="8" placeholder="このスライドで読み上げる台本を入力してください…"></textarea>
+          </label>
+
+          <div class="issues-box hidden" id="scriptIssuesBox">
+            <div class="issues-title">⚠ 台本マークアップの確認事項</div>
+            <ul class="issues-list" id="scriptIssuesList"></ul>
+          </div>
+
+          <div class="audio-box hidden" id="scriptAudioBox">
+            <div class="audio-head">
+              <span>🔊 試聴プレイヤー</span>
+              <span class="muted" id="scriptAudioMeta"></span>
+            </div>
+            <audio id="scriptAudioPlayer" class="audio-player" controls preload="metadata"></audio>
+          </div>
+
+          <div class="plain-box hidden" id="scriptPlainBox">
+            <div class="meta-head">読み辞書・マークアップ適用後テキスト</div>
+            <div class="plain-body" id="scriptPlainBody"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 読み辞書モード -->
+    <div class="media-view hidden" id="glossaryView">
+      <div class="gloss-wrap">
+        <div class="gloss-card">
+          <div class="gloss-head">
+            <span class="gloss-title">📖 読み辞書（TTS 用語読み登録）</span>
+            <span class="muted" id="glossCountBadge">0 件</span>
+          </div>
+          <div class="gloss-form">
+            <label class="gloss-field">
+              <span>用語（表記）</span>
+              <input class="inp" id="glossTermInp" placeholder="例: HarnessAsApp">
+            </label>
+            <label class="gloss-field">
+              <span>読み方（ひらがな・カタカナ）</span>
+              <input class="inp" id="glossReadingInp" placeholder="例: ハーネスアズアップ">
+            </label>
+            <label class="gloss-field gloss-note-field">
+              <span>メモ（任意）</span>
+              <input class="inp" id="glossNoteInp" placeholder="補足・用途など">
+            </label>
+            <button type="button" class="btn primary" id="glossAddBtn">＋ 追加 / 更新</button>
+          </div>
+          <div class="gloss-table-wrap">
+            <table class="gloss-table">
+              <thead>
+                <tr>
+                  <th>用語</th>
+                  <th>読み方</th>
+                  <th>メモ</th>
+                  <th class="gloss-op-col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="glossTableBody">
+                <tr><td colspan="4" class="muted gloss-empty-cell">登録された用語はありません</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>

@@ -12,6 +12,7 @@ dependencies = [
     "python-pptx>=1.0,<2",
     "Pillow>=10.0",
     "numpy>=1.26",
+    "edge-tts>=6.1",
     "pywin32>=305; sys_platform == 'win32'",
 ]
 
