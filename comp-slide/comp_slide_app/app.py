@@ -651,19 +651,22 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             }
 
         if act == "tts":
-            from .media import synthesize_deck
+            from .media import TtsError, TtsUnavailable, synthesize_deck
 
-            res = await synthesize_deck(
-                pptx_path,
-                app.data_dir,
-                snap.doc_id,
-                voice=(str(voice or "").strip() or None),
-                rate=int(rate) if rate is not None else None,
-                pitch=int(pitch) if pitch is not None else None,
-                slide_numbers=slide_numbers,
-                force=bool(force),
-                backend=str(backend or "auto"),
-            )
+            try:
+                res = await synthesize_deck(
+                    pptx_path,
+                    app.data_dir,
+                    snap.doc_id,
+                    voice=(str(voice or "").strip() or None),
+                    rate=int(rate) if rate is not None else None,
+                    pitch=int(pitch) if pitch is not None else None,
+                    slide_numbers=slide_numbers,
+                    force=bool(force),
+                    backend=str(backend or "auto"),
+                )
+            except (TtsUnavailable, TtsError, ValueError) as exc:
+                raise ToolRefused(str(exc)) from None
             safe_id = S._safe_doc_id(snap.doc_id)
             stamp = str(int(time.time() * 1000))
             if isinstance(res, dict):
@@ -683,19 +686,22 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             return res
 
         if act == "video":
-            from .media import render_deck_video
+            from .media import VideoError, render_deck_video
 
             raw_out = str(output_path or "").strip().strip('"')
             out_p = Path(raw_out) if raw_out else None
-            res = await asyncio.to_thread(
-                render_deck_video,
-                pptx_path,
-                app.data_dir,
-                snap.doc_id,
-                output_path=out_p,
-                height=int(height or 720),
-                backend=str(backend or "auto"),
-            )
+            try:
+                res = await asyncio.to_thread(
+                    render_deck_video,
+                    pptx_path,
+                    app.data_dir,
+                    snap.doc_id,
+                    output_path=out_p,
+                    height=int(height or 720),
+                    backend=str(backend or "auto"),
+                )
+            except VideoError as exc:
+                raise ToolRefused(str(exc)) from None
             if isinstance(res, dict):
                 safe_id = S._safe_doc_id(snap.doc_id)
                 stamp = str(int(time.time() * 1000))
