@@ -354,6 +354,43 @@ async def test_comp_slide_stdio_mcp_storyboard_pptx_preview_and_gui_e2e(tmp_path
                     a_resp = await gui.get(f"{gui_url}{asset_url}")
                     assert a_resp.status_code == 200, f"Asset failed: {asset_url} -> {a_resp.status_code}"
 
+                # Top toolbar parity menus & modals present in HTML
+                for marker in ("台本", "音声", "動画", "書き出し", "アイコン", "modalGlossary", "modalSyntax", "modalVoice", "modalIcons", "modalVideo", "modalVerify"):
+                    assert marker in page_resp.text, f"Missing UI marker: {marker}"
+
+                # Verify new GUI human_tools (icons, voice_save, verify, export_pngs, export_video)
+                ic_resp = await gui.post(f"{gui_url}/api/tools/comp_slide_icons_list", headers=headers, json={})
+                assert ic_resp.status_code == 200
+                ic_data = ic_resp.json()["result"]
+                assert ic_data["count"] >= 29
+                assert "<svg" in ic_data["icons"][0]["svg"]
+
+                vs_resp = await gui.post(
+                    f"{gui_url}/api/tools/comp_slide_voice_save",
+                    headers=headers,
+                    json={"voice": "ja-JP-KeitaNeural", "rate": 10, "pitch": 0},
+                )
+                assert vs_resp.status_code == 200 and vs_resp.json()["result"]["voice"]["voice"] == "ja-JP-KeitaNeural"
+
+                ver_resp = await gui.post(f"{gui_url}/api/tools/comp_slide_video_verify", headers=headers, json={})
+                assert ver_resp.status_code == 200 and ver_resp.json()["result"].get("ok") is True
+
+                png_dir = workspace / "exported_pngs"
+                ep_resp = await gui.post(
+                    f"{gui_url}/api/tools/comp_slide_export_pngs",
+                    headers=headers,
+                    json={"folder": str(png_dir)},
+                )
+                assert ep_resp.status_code == 200 and ep_resp.json()["result"].get("count", 0) >= 1 and any(png_dir.glob("slide_*.png"))
+
+                ev_path = workspace / "exported_gui.mp4"
+                ev_resp = await gui.post(
+                    f"{gui_url}/api/tools/comp_slide_export_video",
+                    headers=headers,
+                    json={"path": str(ev_path)},
+                )
+                assert ev_resp.status_code == 200 and ev_path.is_file()
+
                 # Preview PNG served via /_sdk/data/previews/...
                 preview_url = res_prev["images"][0]["preview_url"]
                 png_resp = await gui.get(f"{gui_url}{preview_url}")

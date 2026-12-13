@@ -6,9 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>comp-slide</title>
 <!-- UI キット（tokens・components・md・canvas・scribe）は comp-sdk が <head> 先頭へ自動注入する。
-     この頁は左パレット（スライド／ストーリーボード一覧）、中央盤（16:9 プレビュー＋ノート／ストーリーボード編集）、
-     右インスペクタ（選択スライド・カード詳細）を構築する。 -->
-<link rel="stylesheet" href="slide-page.css?v=0.1.0">
+     この頁は左パレット（スライド／ストーリーボード／台本・音声／読み辞書）、
+     中央盤（16:9 プレビュー＋ノート・音声・図形サマリー／ストーリーボード／台本／辞書）、
+     右インスペクタ（選択要素詳細）および各種モーダルを構築する。 -->
+<link rel="stylesheet" href="slide-page.css?v=0.2.0">
 </head>
 <body data-scribe-layout="canvas">
 
@@ -25,29 +26,32 @@
       <span class="muted pal-count" id="palCount">0 枚</span>
     </div>
     <div class="pal-list" id="palList"></div>
+    <div class="pal-legend" id="palLegend" aria-label="状態バッジの凡例">
+      <span class="badge-pill lock">🔒保護</span>
+      <span class="badge-pill ok">🔊最新</span>
+      <span class="badge-pill warn">🔊古い</span>
+      <span class="badge-pill err">⚠記法誤り</span>
+    </div>
   </div>
 </template>
 
 <template id="tplBoard">
   <div class="slide-board">
-    <div class="board-toolbar">
+    <div class="board-toolbar" id="boardToolbar">
       <button type="button" class="btn sm" id="prevSlideBtn" title="前のスライド（←）">◀</button>
       <span class="slide-counter" id="slideCounter">0 / 0</span>
       <button type="button" class="btn sm" id="nextSlideBtn" title="次のスライド（→）">▶</button>
       <span class="tsep"></span>
-      <select class="inp sm" id="themeSel" title="生成テーマ">
-        <option value="clean">テーマ: Clean</option>
-        <option value="navy">テーマ: Navy</option>
-        <option value="forest">テーマ: Forest</option>
-        <option value="warm">テーマ: Warm</option>
-        <option value="dark">テーマ: Dark</option>
-      </select>
-      <button type="button" class="btn sm primary" id="buildBtn" title="ストーリーボードから PPTX スライドを一括生成">✨ ストーリーボードから生成</button>
-      <button type="button" class="btn sm" id="rerenderBtn" title="PPTX のプレビュー PNG を再描画">↻ プレビュー再描画</button>
+      <button type="button" class="btn sm" id="openPptBtn" title="現在の PPTX を PowerPoint で開く">📽 PowerPoint</button>
+      <button type="button" class="btn sm" id="iconsBtn" title="ビルトインアイコン一覧を開く">🎨 アイコン</button>
+      <span class="tsep"></span>
+      <button type="button" class="btn sm menu-trigger" id="menuScriptBtn" data-menu="script" aria-haspopup="menu" aria-expanded="false">📝 台本 ▾</button>
+      <button type="button" class="btn sm menu-trigger" id="menuAudioBtn" data-menu="audio" aria-haspopup="menu" aria-expanded="false">🔊 音声 ▾</button>
+      <button type="button" class="btn sm menu-trigger" id="menuVideoBtn" data-menu="video" aria-haspopup="menu" aria-expanded="false">🎬 動画 ▾</button>
+      <button type="button" class="btn sm menu-trigger" id="menuExportBtn" data-menu="export" aria-haspopup="menu" aria-expanded="false">💾 書き出し ▾</button>
       <span class="sp"></span>
-      <button type="button" class="btn sm" id="exportBtn" title="PPTX ファイルを書き出す">💾 PPTX 書き出し</button>
-      <button type="button" class="btn sm" id="openPptBtn" title="PowerPoint で開く">📽 PowerPoint で開く</button>
-      <button type="button" class="btn sm accent" id="askAiBtn" title="選択中のスライドについて AI に相談する">💬 このスライドを AI に相談</button>
+      <button type="button" class="btn sm" id="rerenderBtn" title="PPTX のプレビュー PNG を再描画">↻ 再描画</button>
+      <button type="button" class="btn sm accent" id="askAiBtn" title="選択中のスライドについて AI に相談する">💬 AI に相談</button>
     </div>
 
     <div class="ask-bar hidden" id="askBar">
@@ -69,7 +73,17 @@
       </div>
       <div class="slide-meta-pane">
         <div class="meta-col">
-          <div class="meta-head">スピーカーノート</div>
+          <div class="meta-head meta-head-row">
+            <span>スピーカーノート・音声</span>
+            <span class="chip" id="stageAudioChip">未作成</span>
+            <span class="sp"></span>
+            <button type="button" class="btn xs" id="stageTtsOneBtn" title="このスライドの音声を合成">🔊 この 1 枚を音声合成</button>
+            <button type="button" class="btn xs" id="stageEditScriptBtn" title="台本・音声エディタで編集">📝 編集</button>
+          </div>
+          <div class="stage-issues hidden" id="stageIssuesBox"></div>
+          <div class="stage-audio-wrap hidden" id="stageAudioWrap">
+            <audio id="stageAudioPlayer" class="audio-player compact" controls preload="metadata"></audio>
+          </div>
           <div class="meta-body" id="slideNotesView">（ノートなし）</div>
         </div>
         <div class="meta-col">
@@ -86,6 +100,20 @@
         <label class="field-inline"><span>目的</span><input class="inp" id="deckGoalInp" placeholder="この資料で達成したいこと"></label>
         <label class="field-inline"><span>対象読者</span><input class="inp" id="deckAudienceInp" placeholder="例: 経営層・開発チーム"></label>
         <button type="button" class="btn sm" id="saveDeckMetaBtn">メタ保存</button>
+      </div>
+      <div class="sb-build-bar">
+        <label class="voice-field">
+          <span>テーマ</span>
+          <select class="inp sm" id="themeSel" title="生成テーマ">
+            <option value="clean">Clean</option>
+            <option value="navy">Navy</option>
+            <option value="forest">Forest</option>
+            <option value="warm">Warm</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <button type="button" class="btn sm primary" id="buildBtn" title="ストーリーボードから PPTX スライドを一括生成">✨ ストーリーボードから生成</button>
+        <span class="muted sb-build-hint">全カードからラフ PPTX を生成し、プレビューへ反映します</span>
       </div>
       <div class="sb-editor-wrap" id="sbEditorWrap">
         <div class="sb-empty hidden" id="sbEmpty">
@@ -140,6 +168,8 @@
             <option value="ja-JP-MayuNeural">Mayu (女性)</option>
             <option value="ja-JP-NaokiNeural">Naoki (男性)</option>
             <option value="ja-JP-ShioriNeural">Shiori (女性)</option>
+            <option value="en-US-AriaNeural">Aria (英語・女性)</option>
+            <option value="en-US-GuyNeural">Guy (英語・男性)</option>
           </select>
         </label>
         <label class="voice-field">
@@ -151,9 +181,11 @@
           <input type="number" class="inp sm voice-num" id="voicePitchInp" value="0" min="-50" max="50" step="2">
         </label>
         <span class="tsep"></span>
-        <button type="button" class="btn sm primary" id="ttsRunBtn" title="全スライドの台本を差分音声合成">🔊 音声合成</button>
-        <button type="button" class="btn sm accent" id="videoRunBtn" title="スライド画像と音声から MP4 動画を作成">🎬 動画作成 (MP4)</button>
+        <button type="button" class="btn sm primary" id="ttsRunBtn" title="全スライドの台本を差分音声合成">🔊 差分音声合成</button>
+        <button type="button" class="btn sm" id="ttsOneBtn" title="選択中スライドだけ再合成">🔊 この 1 枚</button>
+        <button type="button" class="btn sm accent" id="videoRunBtn" title="スライド画像と音声から MP4 動画を作成">🎬 動画作成</button>
         <span class="sp"></span>
+        <button type="button" class="btn sm" id="scriptHelpBtn" title="台本記法ヘルプを開く">？ 記法ヘルプ</button>
         <button type="button" class="btn sm" id="mediaReloadBtn" title="台本・音声の状態を再読込">↻ 更新</button>
       </div>
 
@@ -181,7 +213,7 @@
           </div>
 
           <div class="syntax-hint" id="scriptSyntaxHint">
-            マークアップ記法ヒント: 間 [pause:0.5s] / 読み指定 {用語|よみ} / 話速調整 等に対応します。
+            記法ヒント: **強調** / [間1秒] / [大きく]…[/] / [ゆっくり]…[/] / {表記|よみ} — 詳細は「？ 記法ヘルプ」
           </div>
 
           <label class="sb-field">
@@ -254,8 +286,216 @@
   </div>
 </template>
 
+<!-- フローティングドロップダウンメニュー（共通コンテナ） -->
+<div class="float-menu hidden" id="floatMenu" role="menu"></div>
+
+<!-- モーダル 1: Glossary（用語と読み） -->
+<div class="modal-backdrop hidden" id="modalGlossary" role="dialog" aria-modal="true" aria-labelledby="modalGlossaryTitle">
+  <div class="modal-panel modal-lg">
+    <div class="modal-head">
+      <h2 class="modal-title" id="modalGlossaryTitle">📖 Glossary（用語と読み）</h2>
+      <span class="muted" id="mGlossCountBadge">0 件</span>
+      <span class="sp"></span>
+      <button type="button" class="btn sm" data-modal-close="modalGlossary">✕ 閉じる</button>
+    </div>
+    <div class="modal-body">
+      <div class="gloss-form">
+        <label class="gloss-field">
+          <span>用語（表記）</span>
+          <input class="inp" id="mGlossTermInp" placeholder="例: HarnessAsApp">
+        </label>
+        <label class="gloss-field">
+          <span>読み方（ひらがな・カタカナ）</span>
+          <input class="inp" id="mGlossReadingInp" placeholder="例: ハーネスアズアップ">
+        </label>
+        <label class="gloss-field gloss-note-field">
+          <span>メモ（任意）</span>
+          <input class="inp" id="mGlossNoteInp" placeholder="補足・用途など">
+        </label>
+        <button type="button" class="btn primary" id="mGlossSaveBtn">＋ 追加 / 更新</button>
+      </div>
+      <div class="gloss-table-wrap">
+        <table class="gloss-table">
+          <thead>
+            <tr>
+              <th>用語</th>
+              <th>読み方</th>
+              <th>メモ</th>
+              <th class="gloss-op-col-wide">操作</th>
+            </tr>
+          </thead>
+          <tbody id="mGlossTableBody">
+            <tr><td colspan="4" class="muted gloss-empty-cell">登録された用語はありません</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- モーダル 2: 記法ヘルプ（強調・間・音量・ルビ） -->
+<div class="modal-backdrop hidden" id="modalSyntax" role="dialog" aria-modal="true" aria-labelledby="modalSyntaxTitle">
+  <div class="modal-panel modal-lg">
+    <div class="modal-head">
+      <h2 class="modal-title" id="modalSyntaxTitle">📝 台本マークアップ記法ヘルプ</h2>
+      <span class="sp"></span>
+      <button type="button" class="btn sm" data-modal-close="modalSyntax">✕ 閉じる</button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-lead">スライドのスピーカーノート（台本）に下記の記法を混ぜると、音声合成（TTS）時に間や抑揚・読み方を細かく制御できます。</p>
+      <div class="gloss-table-wrap">
+        <table class="gloss-table syntax-table">
+          <thead>
+            <tr>
+              <th>機能</th>
+              <th>記法</th>
+              <th>説明・例</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>強調</strong></td>
+              <td><code>**強調**</code></td>
+              <td>囲んだ語句を強めに読み上げます（例: <code>**最重要**ポイントです</code>）。</td>
+            </tr>
+            <tr>
+              <td><strong>間（ポーズ）</strong></td>
+              <td><code>[間1秒]</code> / <code>[間0.5秒]</code> / <code>[間500ms]</code></td>
+              <td>指定した長さの無音を挿入します（秒・ミリ秒に対応）。</td>
+            </tr>
+            <tr>
+              <td><strong>音量（かんたん）</strong></td>
+              <td><code>[大きく]…[/]</code> / <code>[小さく]…[/]</code></td>
+              <td>囲んだ範囲の音量を上げ下げします。</td>
+            </tr>
+            <tr>
+              <td><strong>話速（かんたん）</strong></td>
+              <td><code>[ゆっくり]…[/]</code> / <code>[速く]…[/]</code></td>
+              <td>囲んだ範囲の読み上げ速度を変えます。</td>
+            </tr>
+            <tr>
+              <td><strong>高さ（かんたん）</strong></td>
+              <td><code>[高く]…[/]</code> / <code>[低く]…[/]</code></td>
+              <td>囲んだ範囲の声の高さを変えます。</td>
+            </tr>
+            <tr>
+              <td><strong>数値指定</strong></td>
+              <td><code>[音量+3dB]…[/]</code> / <code>[速さ-10%]…[/]</code> / <code>[高さ+10Hz]…[/]</code></td>
+              <td>dB・%・Hz の数値で細かく調整できます（<code>+</code> / <code>-</code> 両対応）。</td>
+            </tr>
+            <tr>
+              <td><strong>ルビ（個別読み）</strong></td>
+              <td><code>{表記|よみ}</code></td>
+              <td>その箇所だけの読み方を指定します（例: <code>{一行|いちぎょう}</code>）。</td>
+            </tr>
+            <tr>
+              <td><strong>エスケープ</strong></td>
+              <td><code>\[</code> <code>\*</code> <code>\{</code></td>
+              <td>記号をそのまま文字として扱いたいときにバックスラッシュを付けます。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- モーダル 3: 声の設定 -->
+<div class="modal-backdrop hidden" id="modalVoice" role="dialog" aria-modal="true" aria-labelledby="modalVoiceTitle">
+  <div class="modal-panel modal-sm">
+    <div class="modal-head">
+      <h2 class="modal-title" id="modalVoiceTitle">🔊 声の設定</h2>
+      <span class="sp"></span>
+      <button type="button" class="btn sm" data-modal-close="modalVoice">✕ 閉じる</button>
+    </div>
+    <div class="modal-body voice-modal-body">
+      <label class="sb-field">
+        <span>読み上げ音声</span>
+        <select class="inp" id="mVoiceSel">
+          <option value="ja-JP-NanamiNeural">Nanami (日本語・女性・標準)</option>
+          <option value="ja-JP-KeitaNeural">Keita (日本語・男性・標準)</option>
+          <option value="ja-JP-AoiNeural">Aoi (日本語・女性)</option>
+          <option value="ja-JP-DaichiNeural">Daichi (日本語・男性)</option>
+          <option value="ja-JP-MayuNeural">Mayu (日本語・女性)</option>
+          <option value="ja-JP-NaokiNeural">Naoki (日本語・男性)</option>
+          <option value="ja-JP-ShioriNeural">Shiori (日本語・女性)</option>
+          <option value="en-US-AriaNeural">Aria (英語・女性)</option>
+          <option value="en-US-GuyNeural">Guy (英語・男性)</option>
+        </select>
+      </label>
+      <div class="voice-modal-grid">
+        <label class="sb-field">
+          <span>話速 rate（-50〜100 %）</span>
+          <input type="number" class="inp" id="mVoiceRateInp" value="0" min="-50" max="100" step="5">
+        </label>
+        <label class="sb-field">
+          <span>高さ pitch（-50〜50 Hz）</span>
+          <input type="number" class="inp" id="mVoicePitchInp" value="0" min="-50" max="50" step="2">
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="mVoiceSaveBtn">保存</button>
+        <button type="button" class="btn primary" id="mVoiceSaveRunBtn">🔊 保存して今すぐ音声合成</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- モーダル 4: ビルトインアイコン一覧 -->
+<div class="modal-backdrop hidden" id="modalIcons" role="dialog" aria-modal="true" aria-labelledby="modalIconsTitle">
+  <div class="modal-panel modal-lg">
+    <div class="modal-head">
+      <h2 class="modal-title" id="modalIconsTitle">🎨 ビルトインアイコン一覧</h2>
+      <span class="muted" id="mIconsCount">0 個</span>
+      <span class="sp"></span>
+      <button type="button" class="btn sm" data-modal-close="modalIcons">✕ 閉じる</button>
+    </div>
+    <div class="modal-body">
+      <div class="icons-filter-bar">
+        <input class="inp" id="mIconsSearchInp" placeholder="アイコン名・カテゴリで絞り込み…">
+        <span class="muted icons-hint" id="mIconsHint">クリックすると現在のスライドへの追加を AI に依頼します</span>
+      </div>
+      <div class="icons-grid" id="mIconsGrid">
+        <div class="muted">読み込み中…</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- モーダル 5: 動画再生 -->
+<div class="modal-backdrop hidden" id="modalVideo" role="dialog" aria-modal="true" aria-labelledby="modalVideoTitle">
+  <div class="modal-panel modal-lg">
+    <div class="modal-head">
+      <h2 class="modal-title" id="modalVideoTitle">🎬 生成済み動画の再生</h2>
+      <span class="muted" id="mVideoMeta"></span>
+      <span class="sp"></span>
+      <button type="button" class="btn sm" id="mVideoExportBtn">💾 MP4 を書き出し…</button>
+      <button type="button" class="btn sm" data-modal-close="modalVideo">✕ 閉じる</button>
+    </div>
+    <div class="modal-body video-modal-body">
+      <video id="mVideoPlayer" class="modal-video-player" controls preload="auto"></video>
+    </div>
+  </div>
+</div>
+
+<!-- モーダル 6: 動画検証レポート（verify） -->
+<div class="modal-backdrop hidden" id="modalVerify" role="dialog" aria-modal="true" aria-labelledby="modalVerifyTitle">
+  <div class="modal-panel modal-lg">
+    <div class="modal-head">
+      <h2 class="modal-title" id="modalVerifyTitle">✅ 動画・台本・音声の整合性検証</h2>
+      <span class="chip" id="mVerifyBadge">検証中</span>
+      <span class="sp"></span>
+      <button type="button" class="btn sm" id="mVerifyRerunBtn">↻ 再検証</button>
+      <button type="button" class="btn sm" data-modal-close="modalVerify">✕ 閉じる</button>
+    </div>
+    <div class="modal-body" id="mVerifyBody">
+      <div class="muted">検証を実行しています…</div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
-<script src="slide-page.js?v=0.1.0"></script>
+<script src="slide-page.js?v=0.2.0"></script>
 </body>
 </html>

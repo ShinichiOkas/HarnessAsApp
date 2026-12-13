@@ -651,7 +651,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             }
 
         if act == "tts":
-            from .media import TtsError, TtsUnavailable, synthesize_deck
+            from .media import synthesize_deck
 
             try:
                 res = await synthesize_deck(
@@ -665,7 +665,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                     force=bool(force),
                     backend=str(backend or "auto"),
                 )
-            except (TtsUnavailable, TtsError, ValueError) as exc:
+            except (RuntimeError, ValueError, OSError) as exc:
                 raise ToolRefused(str(exc)) from None
             safe_id = S._safe_doc_id(snap.doc_id)
             stamp = str(int(time.time() * 1000))
@@ -686,7 +686,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             return res
 
         if act == "video":
-            from .media import VideoError, render_deck_video
+            from .media import render_deck_video
 
             raw_out = str(output_path or "").strip().strip('"')
             out_p = Path(raw_out) if raw_out else None
@@ -700,7 +700,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                     height=int(height or 720),
                     backend=str(backend or "auto"),
                 )
-            except VideoError as exc:
+            except (RuntimeError, ValueError, OSError) as exc:
                 raise ToolRefused(str(exc)) from None
             if isinstance(res, dict):
                 safe_id = S._safe_doc_id(snap.doc_id)
@@ -922,60 +922,186 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         rate: int = 0,
         pitch: int = 0,
         force: bool = False,
+        slide_no: int = 0,
     ) -> dict[str, Any]:
-        """GUI から差分音声合成（TTS）を実行し、最新のメディア状態を返す。"""
+        """GUI から差分音声合成（TTS・全枚または 1 枚）を実行し、最新のメディア状態を返す。"""
         from .media import get_media_state, synthesize_deck
 
         snap = _require_doc(app)
         pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
-        tts_res = await synthesize_deck(
-            pptx_path,
-            app.data_dir,
-            snap.doc_id,
-            voice=(str(voice or "").strip() or None),
-            rate=int(rate),
-            pitch=int(pitch),
-            force=bool(force),
-        )
+        nums = [int(slide_no)] if int(slide_no or 0) > 0 else None
+        try:
+            tts_res = await synthesize_deck(
+                pptx_path,
+                app.data_dir,
+                snap.doc_id,
+                voice=(str(voice or "").strip() or None),
+                rate=int(rate),
+                pitch=int(pitch),
+                slide_numbers=nums,
+                force=bool(force),
+            )
+        except (RuntimeError, ValueError, OSError) as exc:
+            raise ToolRefused(str(exc)) from None
         state = await asyncio.to_thread(get_media_state, pptx_path, app.data_dir, snap.doc_id)
         out = dict(state) if isinstance(state, dict) else {"state": state}
         out["tts_result"] = tts_res
         out["doc_id"] = snap.doc_id
-        if isinstance(tts_res, dict) and tts_res.get("ok") is False:
-            out["ok"] = False
-            out["error"] = tts_res.get("error") or tts_res.get("message") or "音声合成に失敗しました"
-        else:
-            out["ok"] = True
+        out["ok"] = True
+        return out
+
+    @app.human_tool
+    async def comp_slide_voice_save(
+        caller: str,
+        voice: str = "ja-JP-NanamiNeural",
+        rate: int = 0,
+        pitch: int = 0,
+    ) -> dict[str, Any]:
+        """GUI から声の設定（voice / rate / pitch）だけを保存する。"""
+        from .media import get_media_state, save_voice_settings, validate_voice_settings
+
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+        safe_id = S._safe_doc_id(snap.doc_id)
+        tts_dir = app.data_dir / "media" / safe_id / "tts"
+        try:
+            vs = validate_voice_settings(str(voice or "ja-JP-NanamiNeural"), int(rate), int(pitch))
+        except ValueError as exc:
+            raise ToolRefused(str(exc)) from None
+        await asyncio.to_thread(save_voice_settings, tts_dir, vs)
+        state = await asyncio.to_thread(get_media_state, pptx_path, app.data_dir, snap.doc_id)
+        out = dict(state) if isinstance(state, dict) else {"state": state}
+        out["ok"] = True
+        out["voice"] = vs.to_dict()
         return out
 
     @app.human_tool
     async def comp_slide_video_run(
         caller: str,
         output_path: str = "",
+        auto_tts: bool = True,
     ) -> dict[str, Any]:
-        """GUI から動画 MP4 を生成し、最新のメディア状態を返す。"""
-        from .media import get_media_state, render_deck_video
+        """GUI から動画 MP4 を生成する（古い・未作成音声があれば先に自動合成）。"""
+        from .media import (
+            get_media_state,
+            render_deck_video,
+            synthesize_deck,
+        )
 
         snap = _require_doc(app)
         pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+        if auto_tts:
+            pre = await asyncio.to_thread(get_media_state, pptx_path, app.data_dir, snap.doc_id)
+            needs = [
+                int(sl["no"])
+                for sl in (pre.get("slides") or [])
+                if sl.get("has_script") and (sl.get("stale") or not sl.get("audio_filename")) and not (sl.get("issues") or [])
+            ]
+            if needs:
+                try:
+                    await synthesize_deck(pptx_path, app.data_dir, snap.doc_id, slide_numbers=needs, force=False)
+                except (RuntimeError, ValueError, OSError) as exc:
+                    raise ToolRefused(f"動画作成前の音声合成に失敗しました: {exc}") from None
         raw_out = str(output_path or "").strip().strip('"')
         out_p = Path(raw_out) if raw_out else None
-        vid_res = await asyncio.to_thread(
-            render_deck_video,
-            pptx_path,
-            app.data_dir,
-            snap.doc_id,
-            output_path=out_p,
-        )
+        try:
+            vid_res = await asyncio.to_thread(
+                render_deck_video,
+                pptx_path,
+                app.data_dir,
+                snap.doc_id,
+                output_path=out_p,
+            )
+        except (RuntimeError, ValueError, OSError) as exc:
+            raise ToolRefused(str(exc)) from None
         state = await asyncio.to_thread(get_media_state, pptx_path, app.data_dir, snap.doc_id)
         out = dict(state) if isinstance(state, dict) else {"state": state}
         out["video_result"] = vid_res
         out["doc_id"] = snap.doc_id
-        if isinstance(vid_res, dict) and vid_res.get("ok") is False:
-            out["ok"] = False
-            out["error"] = vid_res.get("error") or vid_res.get("message") or "動画作成に失敗しました"
-        else:
-            out["ok"] = True
+        out["ok"] = True
         return out
+
+    @app.human_tool
+    async def comp_slide_video_verify(caller: str) -> dict[str, Any]:
+        """GUI から台本・音声・動画の整合性検証（verify）を実行する。"""
+        from .media import verify_deck_media
+
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+        return await asyncio.to_thread(verify_deck_media, pptx_path, app.data_dir, snap.doc_id)
+
+    @app.human_tool
+    async def comp_slide_export_video(caller: str, path: str = "") -> dict[str, Any]:
+        """生成済みの最新 MP4 動画を指定パス（空なら exports/<タイトル>.mp4）へ書き出す。"""
+        from .media import get_media_state
+
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+        state = await asyncio.to_thread(get_media_state, pptx_path, app.data_dir, snap.doc_id)
+        vid = state.get("video") or {}
+        src_str = str(vid.get("video_path") or "").strip()
+        src = Path(src_str) if src_str else None
+        if src is None or not src.is_file():
+            raise ToolRefused("まだ動画（MP4）が作成されていません。先に「動画 ▾ → 動画を作る」を実行してください。")
+        raw = str(path or "").strip().strip('"')
+        if raw:
+            dest = Path(raw)
+            if dest.suffix.lower() != ".mp4":
+                dest = dest.with_suffix(".mp4")
+        else:
+            base_dir = app.workspace_dir or (app.data_dir / "exports")
+            title = str((snap.doc or {}).get("title") or snap.name or "deck")
+            dest = base_dir / f"{_safe_filename(title)}.mp4"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(shutil.copy2, src, dest)
+        return {"ok": True, "path": str(dest), "size": dest.stat().st_size}
+
+    @app.human_tool
+    async def comp_slide_export_pngs(caller: str, folder: str = "") -> dict[str, Any]:
+        """プレビュー用 PNG 一式を指定フォルダ（空なら exports/<タイトル>_pngs/）へ書き出す。"""
+        snap = _require_doc(app)
+        pdir = S.preview_dir_for(app.data_dir, snap.doc_id)
+        pngs = sorted(pdir.glob("slide_*.png"))
+        if not pngs:
+            raise ToolRefused("プレビュー PNG がまだありません。先にプレビュー再描画を実行してください。")
+        raw = str(folder or "").strip().strip('"')
+        if raw:
+            dest_dir = Path(raw)
+        else:
+            base_dir = app.workspace_dir or (app.data_dir / "exports")
+            title = str((snap.doc or {}).get("title") or snap.name or "deck")
+            dest_dir = base_dir / f"{_safe_filename(title)}_pngs"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        copied: list[str] = []
+        for src in pngs:
+            dst = dest_dir / src.name
+            await asyncio.to_thread(shutil.copy2, src, dst)
+            copied.append(str(dst))
+        return {"ok": True, "folder": str(dest_dir), "count": len(copied), "files": copied}
+
+    @app.human_tool
+    async def comp_slide_icons_list(caller: str) -> dict[str, Any]:
+        """ビルトインアイコン一覧（名前・カテゴリ・SVG）を返す。"""
+        from .deck import icons as icons_mod
+
+        items: list[dict[str, Any]] = []
+        for entry in icons_mod.list_icons():
+            if isinstance(entry, dict):
+                name = str(entry.get("name") or "")
+                category = str(entry.get("category") or "standard")
+            else:
+                name = str(getattr(entry, "name", entry))
+                category = str(getattr(entry, "category", "standard"))
+            if not name:
+                continue
+            svg = ""
+            try:
+                resolved = icons_mod.resolve_icon_name(name)
+                raw_svg = icons_mod.read_svg(resolved)
+                svg = raw_svg.decode("utf-8", errors="replace") if isinstance(raw_svg, (bytes, bytearray)) else str(raw_svg)
+            except Exception:  # noqa: BLE001
+                svg = ""
+            items.append({"name": name, "category": category, "svg": svg})
+        return {"ok": True, "count": len(items), "icons": items}
 
     return app
