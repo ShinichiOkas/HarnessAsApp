@@ -7,6 +7,10 @@
     "comp-sheet": {
       "command": "venv/Scripts/python.exe",
       "args": ["-P", "-m", "comp_sheet_app", "--workspace", "."]
+    },
+    "comp-slide": {
+      "command": "venv/Scripts/python.exe",
+      "args": ["-P", "-m", "comp_slide_app", "--workspace", "."]
     }
   }
 }

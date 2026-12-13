@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "comp-slide"
+version = "0.1.0"
+description = "Interactive slide & storyboard companion MCP server with shared GUI and PowerPoint (PPTX) engine."
+requires-python = ">=3.11"
+dependencies = [
+    "comp-sdk>=0.1.0",
+    "python-pptx>=1.0,<2",
+    "Pillow>=10.0",
+    "numpy>=1.26",
+    "pywin32>=305; sys_platform == 'win32'",
+]
+
+[project.scripts]
+comp-slide = "comp_slide_app.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["comp_slide_app"]

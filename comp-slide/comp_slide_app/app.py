@@ -1,0 +1,525 @@
+"""comp-slide の本体: 共有ホワイトボード（ストーリーボード・デッキ要約・会話・資料・履歴）と
+PPTX 操作／プレビュー検証の MCP 固有 2 ツール、および GUI 専用操作（`@app.human_tool`）を束ねる。
+
+MCP 公開ツールは厳密に 8 本（共通 6 本 ＋ 固有 2 本: `comp_slide_deck`, `comp_slide_preview`）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import os
+import re
+import shutil
+import time
+from collections.abc import Mapping
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from comp_sdk import App, ToolRefused
+from comp_sdk._types import no_doc_message
+
+from . import store as S
+
+PKG_DIR = Path(__file__).resolve().parent
+ROOT = PKG_DIR.parent
+FIRST_DECK = "新しいスライド"
+_FILENAME_BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
+
+
+def _safe_filename(name: str, default: str = "deck") -> str:
+    cleaned = _FILENAME_BAD.sub("_", str(name or "").strip()).strip(". ")
+    return cleaned or default
+
+
+def _require_doc(app: App) -> Any:
+    snap = app.board.snapshot() if app.board is not None else None
+    if snap is None:
+        raise ToolRefused(no_doc_message("comp_slide"))
+    return snap
+
+
+def _pick_blank_layout(layouts: list[Any]) -> str:
+    names: list[str] = []
+    for item in layouts or []:
+        if isinstance(item, dict) and isinstance(item.get("name"), str):
+            names.append(item["name"])
+        elif isinstance(item, str):
+            names.append(item)
+    for cand in ("Blank", "白紙", "空のスライド"):
+        for n in names:
+            if n.lower() == cand.lower():
+                return n
+    return names[-1] if names else "Blank"
+
+
+def _ensure_pptx_sync(app: App, doc_id: str) -> Path:
+    from .deck import create_blank_pptx
+
+    p = S.pptx_path_for(app.data_dir, doc_id)
+    if not p.is_file():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        create_blank_pptx(p)
+    return p
+
+
+async def _commit_deck_summary(
+    app: App,
+    *,
+    render: bool = False,
+    renderer: str = "auto",
+    extra_ops: list[dict[str, Any]] | None = None,
+    by: str = "agent",
+    note: str = "",
+) -> tuple[dict[str, Any], int]:
+    snap = _require_doc(app)
+    doc_copy = copy.deepcopy(snap.doc)
+    summary = await asyncio.to_thread(
+        S.sync_deck_summary,
+        doc_copy,
+        app.data_dir,
+        snap.doc_id,
+        render=render,
+        renderer=renderer,
+    )
+    ops: list[dict[str, Any]] = [{"action": "set", "key": "deck_summary", "value": summary}]
+    if extra_ops:
+        ops.extend(extra_ops)
+    # 最新の revision を取り直して安全に反映する
+    latest = app.board.snapshot()
+    rev = latest.revision if latest is not None else snap.revision
+    res = await app.board.apply(ops, rev, by=by, note=note)
+    new_rev = getattr(res, "revision", rev)
+    return summary, new_rev
+
+
+async def _build_from_storyboard_impl(
+    app: App,
+    *,
+    caller: str,
+    replace: bool = True,
+    theme: str = "",
+    renderer: str = "auto",
+) -> dict[str, Any]:
+    from .deck import OperationError, apply_deck_operations, inspect_deck
+
+    snap = _require_doc(app)
+    doc = S.normalize_doc(snap.doc)
+    sb = list(doc.get("storyboard") or [])
+    if not sb:
+        raise ToolRefused(
+            "ストーリーボードが空です。先に comp_slide_write（sb_set / sb_add）または GUI のストーリーボードタブでカードを追加してください。"
+        )
+
+    pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+    info_before = await asyncio.to_thread(inspect_deck, pptx_path)
+    existing_ids = (
+        [int(sl["slide_id"]) for sl in (info_before.get("slides") or []) if "slide_id" in sl]
+        if replace
+        else None
+    )
+    layout_name = _pick_blank_layout(info_before.get("layouts") or [])
+    style = doc.get("style") or {}
+    use_theme = str(theme or style.get("theme") or "clean").strip() or "clean"
+    use_font = str(style.get("font") or "Meiryo UI").strip() or "Meiryo UI"
+
+    ops = S.build_operations_from_storyboard(
+        sb,
+        theme=use_theme,
+        clear_existing_ids=existing_ids,
+        layout_name=layout_name,
+        font=use_font,
+    )
+    images_dir = app.data_dir / "images"
+    try:
+        applied_info = await asyncio.to_thread(
+            apply_deck_operations,
+            pptx_path,
+            ops,
+            images_dir=images_dir if images_dir.is_dir() else None,
+            dry_run=False,
+        )
+    except OperationError as exc:
+        raise ToolRefused(f"ストーリーボードからの PPTX 生成に失敗しました: {exc}") from None
+
+    info_after = await asyncio.to_thread(inspect_deck, pptx_path)
+    after_slides = list(info_after.get("slides") or [])
+    # 末尾から生成された枚数分の slide_id をストーリーボード各カードへ紐付け
+    new_slides = after_slides[-len(sb) :] if len(after_slides) >= len(sb) else after_slides
+    updated_sb: list[dict[str, Any]] = []
+    for idx, card in enumerate(sb):
+        c = copy.deepcopy(card)
+        c["state"] = "generated"
+        if idx < len(new_slides) and "slide_id" in new_slides[idx]:
+            c["slide_id"] = int(new_slides[idx]["slide_id"])
+        updated_sb.append(c)
+
+    by = "human" if caller == "human" else "agent"
+    summary, new_rev = await _commit_deck_summary(
+        app,
+        render=True,
+        renderer=renderer,
+        extra_ops=[{"action": "sb_set", "storyboard": updated_sb}],
+        by=by,
+        note="ストーリーボードから PPTX を生成",
+    )
+    return {
+        "ok": True,
+        "pptx_path": str(pptx_path),
+        "slide_count": summary.get("slide_count", 0),
+        "theme": use_theme,
+        "applied": applied_info,
+        "storyboard": updated_sb,
+        "deck_summary": summary,
+        "revision": new_rev,
+    }
+
+
+async def _open_first_deck(app: App) -> None:
+    home = app.home
+    if home is None:
+        return
+    try:
+        docs = await home.list_docs()
+        if home.home.kind == "workspace" and isinstance(docs, list) and len(docs) > 0:
+            return
+    except Exception:  # noqa: BLE001
+        pass
+    r = await home.new_doc(FIRST_DECK, by="human")
+    if getattr(r, "ok", True) is False:
+        r = await home.open_doc(FIRST_DECK, by="human")
+    if getattr(r, "ok", True) is False:
+        app.logger.warning("cannot open the first deck: %s", getattr(r, "message", r))
+    else:
+        app.logger.info("opened the deck %r", FIRST_DECK)
+
+
+def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None) -> App:
+    """comp-slide の `App` インスタンスを構築する。"""
+    base = Path(root) if root is not None else ROOT
+    app = App(base, environ=environ)
+    app.gui(base / "web", open_on_start=False)
+    app.serve_data("previews", S.previews_dir(app.data_dir))
+
+    app.whiteboard(
+        format=S.FORMAT_NAME,
+        suffix=S.SUFFIX,
+        scratchpad=S.SCRATCHPAD,
+        empty=S.empty,
+        apply=S.apply,
+        touches=S.touches,
+        sniff=S.sniff,
+        describe=S.describe,
+        render_for_llm=S.render_for_llm,
+        diff=S.diff,
+        restore=S.restore,
+    )
+    app.expertise(
+        name="スライド設計者",
+        system=(
+            "ユーザーと 1 つのスライド GUI を共有し、ストーリーボード設計・PowerPoint(PPTX) 生成・"
+            "精密編集・PNG プレビュー確認・品質検査を共同で行う。"
+            "まずストーリーボードで章立てと要点を合意し、`comp_slide_deck(action='build_from_storyboard')` で一括生成、"
+            "続けて `comp_slide_deck(action='operations')` でレイアウトや図表を磨き、"
+            "`comp_slide_preview` で視覚確認と品質検査を行う。"
+        ),
+        ops_doc=S.OPS_DOC,
+    )
+
+    @app.on_start
+    async def _on_start() -> None:
+        S.decks_dir(app.data_dir).mkdir(parents=True, exist_ok=True)
+        S.previews_dir(app.data_dir).mkdir(parents=True, exist_ok=True)
+        if app.board.snapshot() is None:
+            await _open_first_deck(app)
+        snap = app.board.snapshot()
+        if snap is not None:
+            try:
+                await _commit_deck_summary(app, render=False, by="human", note="初期同期")
+            except Exception:  # noqa: BLE001
+                app.logger.exception("initial deck summary sync failed")
+
+    # ------------------------------------------------------------------
+    # 固有 MCP ツール 1: comp_slide_deck
+    # ------------------------------------------------------------------
+    @app.tool
+    async def comp_slide_deck(
+        caller: str,
+        action: str = "state",
+        operations: list[dict[str, Any]] | None = None,
+        dry_run: bool = False,
+        replace: bool = True,
+        theme: str = "",
+        source_path: str = "",
+        output_path: str = "",
+        renderer: str = "auto",
+    ) -> dict[str, Any]:
+        """PPTX デッキの検査・操作・ストーリーボード一括生成・取込／書出を行う（action: state / operations / build_from_storyboard / import_pptx / export_pptx / help）。"""
+        from .deck import OperationError, apply_deck_operations, inspect_deck, list_supported_actions
+
+        act = str(action or "state").strip().lower()
+
+        if act == "help":
+            return {"ok": True, "actions": list_supported_actions()}
+
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+
+        if act == "state":
+            info = await asyncio.to_thread(inspect_deck, pptx_path)
+            return {
+                "ok": True,
+                "doc_id": snap.doc_id,
+                "pptx_path": str(pptx_path),
+                "deck": info,
+            }
+
+        if act == "operations":
+            if not isinstance(operations, list) or not operations:
+                raise ToolRefused("operations は 1 件以上の操作配列で指定してください。")
+            images_dir = app.data_dir / "images"
+            try:
+                res = await asyncio.to_thread(
+                    apply_deck_operations,
+                    pptx_path,
+                    operations,
+                    images_dir=images_dir if images_dir.is_dir() else None,
+                    dry_run=bool(dry_run),
+                )
+            except OperationError as exc:
+                raise ToolRefused(str(exc)) from None
+            if dry_run:
+                return {"ok": True, "dry_run": True, "result": res}
+            by = "human" if caller == "human" else "agent"
+            summary, new_rev = await _commit_deck_summary(
+                app,
+                render=True,
+                renderer=renderer,
+                by=by,
+                note=f"PPTX を編集（{len(operations)} 操作）",
+            )
+            return {
+                "ok": True,
+                "result": res,
+                "deck_summary": summary,
+                "revision": new_rev,
+            }
+
+        if act == "build_from_storyboard":
+            return await _build_from_storyboard_impl(
+                app,
+                caller=caller,
+                replace=bool(replace),
+                theme=theme,
+                renderer=renderer,
+            )
+
+        if act == "import_pptx":
+            src = Path(str(source_path or "").strip().strip('"'))
+            if not src.is_file() or src.suffix.lower() != ".pptx":
+                raise ToolRefused(f"取り込める .pptx ファイルが見つかりません: {source_path}")
+            pptx_path.parent.mkdir(parents=True, exist_ok=True)
+            await asyncio.to_thread(shutil.copy2, src, pptx_path)
+            by = "human" if caller == "human" else "agent"
+            summary, new_rev = await _commit_deck_summary(
+                app,
+                render=True,
+                renderer=renderer,
+                by=by,
+                note=f"PPTX を取り込み: {src.name}",
+            )
+            return {
+                "ok": True,
+                "source_path": str(src),
+                "pptx_path": str(pptx_path),
+                "deck_summary": summary,
+                "revision": new_rev,
+            }
+
+        if act == "export_pptx":
+            raw_out = str(output_path or "").strip().strip('"')
+            if not raw_out:
+                base_dir = app.workspace_dir or (app.data_dir / "exports")
+                title = str((snap.doc or {}).get("title") or snap.name or "deck")
+                dest = base_dir / f"{_safe_filename(title)}.pptx"
+            else:
+                dest = Path(raw_out)
+                if dest.suffix.lower() != ".pptx":
+                    dest = dest.with_suffix(".pptx")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            await asyncio.to_thread(shutil.copy2, pptx_path, dest)
+            return {
+                "ok": True,
+                "output_path": str(dest),
+                "size": dest.stat().st_size,
+            }
+
+        raise ToolRefused(
+            f"未対応の action です: {action!r}（state / operations / build_from_storyboard / import_pptx / export_pptx / help）"
+        )
+
+    # ------------------------------------------------------------------
+    # 固有 MCP ツール 2: comp_slide_preview
+    # ------------------------------------------------------------------
+    @app.tool
+    async def comp_slide_preview(
+        caller: str,
+        action: str = "render",
+        slide_numbers: list[int] | None = None,
+        renderer: str = "auto",
+        width: int = 1280,
+        height: int = 720,
+    ) -> dict[str, Any]:
+        """スライドの PNG プレビュー生成（render）と品質検査（inspect）を行う。"""
+        from .deck import check_deck_quality
+        from .preview import render_deck_previews
+
+        act = str(action or "render").strip().lower()
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+
+        if act == "render":
+            pdir = S.preview_dir_for(app.data_dir, snap.doc_id)
+            pdir.mkdir(parents=True, exist_ok=True)
+            rinfo = await asyncio.to_thread(
+                render_deck_previews,
+                pptx_path,
+                pdir,
+                slide_numbers=slide_numbers,
+                renderer=renderer,
+                width=int(width or 1280),
+                height=int(height or 720),
+            )
+            by = "human" if caller == "human" else "agent"
+            summary, new_rev = await _commit_deck_summary(
+                app,
+                render=False,
+                renderer=str(rinfo.get("renderer") or renderer),
+                by=by,
+                note="プレビュー画像を更新",
+            )
+            # renderer / rendered_at を反映し直す（render=False だと旧値が残るため）
+            summary["renderer"] = str(rinfo.get("renderer") or renderer)
+            summary["rendered_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            stamp = str(int(time.time() * 1000))
+            safe_id = pdir.name
+            images_out: list[dict[str, Any]] = []
+            for img in rinfo.get("images") or []:
+                fname = str(img.get("filename") or f"slide_{int(img.get('no', 1)):03d}.png")
+                images_out.append(
+                    {
+                        **img,
+                        "preview_url": f"/_sdk/data/previews/{safe_id}/{fname}?v={stamp}",
+                    }
+                )
+            return {
+                "ok": True,
+                "renderer": rinfo.get("renderer"),
+                "slide_count": rinfo.get("slide_count", len(images_out)),
+                "images": images_out,
+                "deck_summary": summary,
+                "revision": new_rev,
+            }
+
+        if act == "inspect":
+            quality = await asyncio.to_thread(check_deck_quality, pptx_path)
+            return {
+                "ok": True,
+                "doc_id": snap.doc_id,
+                "quality": quality,
+            }
+
+        raise ToolRefused(f"未対応の action です: {action!r}（render / inspect）")
+
+    # ------------------------------------------------------------------
+    # GUI 専用ツール（@app.human_tool — MCP には公開しない）
+    # ------------------------------------------------------------------
+    @app.human_tool
+    async def comp_slide_rerender(caller: str, renderer: str = "auto") -> dict[str, Any]:
+        """現在の PPTX を再レンダリングし、最新の盤データと deck_summary を返す。"""
+        summary, new_rev = await _commit_deck_summary(
+            app,
+            render=True,
+            renderer=renderer,
+            by="human",
+            note="プレビューを再描画",
+        )
+        latest = app.board.snapshot()
+        return {
+            "ok": True,
+            "deck_summary": summary,
+            "doc": latest.doc if latest is not None else None,
+            "revision": new_rev,
+        }
+
+    @app.human_tool
+    async def comp_slide_export_pptx_dialog(caller: str, path: str = "") -> dict[str, Any]:
+        """指定パス（空ならドキュメントと同名の .pptx）へ PPTX を書き出す。"""
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+        raw = str(path or "").strip().strip('"')
+        if raw:
+            dest = Path(raw)
+            if dest.suffix.lower() != ".pptx":
+                dest = dest.with_suffix(".pptx")
+        else:
+            base_dir = app.workspace_dir or (app.data_dir / "exports")
+            title = str((snap.doc or {}).get("title") or snap.name or "deck")
+            dest = base_dir / f"{_safe_filename(title)}.pptx"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(shutil.copy2, pptx_path, dest)
+        app.logger.info("exported pptx to %s", dest)
+        return {"ok": True, "path": str(dest), "size": dest.stat().st_size}
+
+    @app.human_tool
+    async def comp_slide_open_powerpoint(caller: str) -> dict[str, Any]:
+        """現在の PPTX を関連付けられた PowerPoint で開く（headless 時は安全にスキップ）。"""
+        snap = _require_doc(app)
+        pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
+        if getattr(app, "_ui_mode", "auto") == "headless" or not hasattr(os, "startfile"):
+            return {
+                "ok": True,
+                "opened": False,
+                "path": str(pptx_path),
+                "message": "ヘッドレスまたは非 Windows 環境のため PowerPoint 起動をスキップしました",
+            }
+        try:
+            os.startfile(str(pptx_path))  # type: ignore[attr-defined]
+        except OSError as exc:
+            raise ToolRefused(f"PowerPoint を起動できませんでした: {exc}") from None
+        return {"ok": True, "opened": True, "path": str(pptx_path)}
+
+    @app.human_tool
+    async def comp_slide_build_from_storyboard_ui(
+        caller: str,
+        replace: bool = True,
+        theme: str = "",
+    ) -> dict[str, Any]:
+        """GUI ボタンからストーリーボード一括生成を実行する。"""
+        return await _build_from_storyboard_impl(
+            app,
+            caller="human",
+            replace=bool(replace),
+            theme=theme,
+        )
+
+    @app.human_tool
+    async def comp_slide_notify_ui(
+        caller: str,
+        slide_no: int = 0,
+        message: str = "",
+        mode: str = "slide",
+    ) -> dict[str, Any]:
+        """GUI から選択スライド・指示文をホスト AI（comp_slide_listen）へ通知する。"""
+        snap = _require_doc(app)
+        msg = str(message or "").strip()
+        no = int(slide_no or 0)
+        if no > 0:
+            prefix = f"[GUI 相談: スライド #{no} ({mode})]"
+        else:
+            prefix = f"[GUI 相談: {snap.name} ({mode})]"
+        full = f"{prefix} {msg}" if msg else f"{prefix} 現在のスライドを確認・改善してください。"
+        return await app.notify_agent(full, speaker="human", wake_listener=True)
+
+    return app

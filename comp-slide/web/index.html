@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>comp-slide</title>
+<!-- UI キット（tokens・components・md・canvas・scribe）は comp-sdk が <head> 先頭へ自動注入する。
+     この頁は左パレット（スライド／ストーリーボード一覧）、中央盤（16:9 プレビュー＋ノート／ストーリーボード編集）、
+     右インスペクタ（選択スライド・カード詳細）を構築する。 -->
+<link rel="stylesheet" href="slide-page.css?v=0.1.0">
+</head>
+<body data-scribe-layout="canvas">
+
+<template id="tplPalette">
+  <div class="slide-pal">
+    <div class="pal-tabs" role="tablist">
+      <button type="button" class="pal-tab active" id="tabSlides" data-mode="slide" role="tab">スライド</button>
+      <button type="button" class="pal-tab" id="tabStoryboard" data-mode="storyboard" role="tab">ストーリーボード</button>
+    </div>
+    <div class="pal-actions" id="palActions">
+      <button type="button" class="btn sm primary" id="palAddCardBtn" style="display:none">＋ カード追加</button>
+      <span class="muted pal-count" id="palCount">0 枚</span>
+    </div>
+    <div class="pal-list" id="palList"></div>
+  </div>
+</template>
+
+<template id="tplBoard">
+  <div class="slide-board">
+    <div class="board-toolbar">
+      <button type="button" class="btn sm" id="prevSlideBtn" title="前のスライド（←）">◀</button>
+      <span class="slide-counter" id="slideCounter">0 / 0</span>
+      <button type="button" class="btn sm" id="nextSlideBtn" title="次のスライド（→）">▶</button>
+      <span class="tsep"></span>
+      <select class="inp sm" id="themeSel" title="生成テーマ">
+        <option value="clean">テーマ: Clean</option>
+        <option value="navy">テーマ: Navy</option>
+        <option value="forest">テーマ: Forest</option>
+        <option value="warm">テーマ: Warm</option>
+        <option value="dark">テーマ: Dark</option>
+      </select>
+      <button type="button" class="btn sm primary" id="buildBtn" title="ストーリーボードから PPTX スライドを一括生成">✨ ストーリーボードから生成</button>
+      <button type="button" class="btn sm" id="rerenderBtn" title="PPTX のプレビュー PNG を再描画">↻ プレビュー再描画</button>
+      <span class="sp"></span>
+      <button type="button" class="btn sm" id="exportBtn" title="PPTX ファイルを書き出す">💾 PPTX 書き出し</button>
+      <button type="button" class="btn sm" id="openPptBtn" title="PowerPoint で開く">📽 PowerPoint で開く</button>
+      <button type="button" class="btn sm accent" id="askAiBtn" title="選択中のスライドについて AI に相談する">💬 このスライドを AI に相談</button>
+    </div>
+
+    <div class="ask-bar hidden" id="askBar">
+      <input class="inp" id="askInput" placeholder="例: このスライドの箇条書きを 3 点に絞り、右側に比較表を追加してください">
+      <button type="button" class="btn sm primary" id="askSendBtn">送信</button>
+      <button type="button" class="btn sm" id="askCancelBtn">閉じる</button>
+    </div>
+
+    <!-- スライドプレビューモード -->
+    <div class="slide-view" id="slideView">
+      <div class="stage-wrap" id="stageWrap">
+        <div class="stage-frame" id="stageFrame">
+          <img id="slidePreviewImg" class="stage-img hidden" alt="スライドプレビュー">
+          <div id="stageEmpty" class="stage-empty">
+            <div class="stage-empty-title">スライドがまだありません</div>
+            <div class="stage-empty-sub">左の「ストーリーボード」タブで構成カードを作成し、「ストーリーボードから生成」を押すか、チャットで AI に依頼してください。</div>
+          </div>
+        </div>
+      </div>
+      <div class="slide-meta-pane">
+        <div class="meta-col">
+          <div class="meta-head">スピーカーノート</div>
+          <div class="meta-body" id="slideNotesView">（ノートなし）</div>
+        </div>
+        <div class="meta-col">
+          <div class="meta-head">図形サマリー <span class="muted" id="shapeCountBadge"></span></div>
+          <div class="meta-body" id="slideShapesView">（図形なし）</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ストーリーボード編集モード -->
+    <div class="sb-view hidden" id="sbView">
+      <div class="sb-deck-meta">
+        <label class="field-inline"><span>タイトル</span><input class="inp" id="deckTitleInp" placeholder="プレゼンタイトル"></label>
+        <label class="field-inline"><span>目的</span><input class="inp" id="deckGoalInp" placeholder="この資料で達成したいこと"></label>
+        <label class="field-inline"><span>対象読者</span><input class="inp" id="deckAudienceInp" placeholder="例: 経営層・開発チーム"></label>
+        <button type="button" class="btn sm" id="saveDeckMetaBtn">メタ保存</button>
+      </div>
+      <div class="sb-editor-wrap" id="sbEditorWrap">
+        <div class="sb-empty hidden" id="sbEmpty">
+          <p>ストーリーボードにカードがありません。</p>
+          <button type="button" class="btn primary" id="sbEmptyAddBtn">＋ 最初のカードを追加</button>
+        </div>
+        <div class="sb-form hidden" id="sbForm">
+          <div class="sb-form-head">
+            <span class="chip info" id="sbCardBadge">#1</span>
+            <select class="inp sm" id="sbRoleSel">
+              <option value="cover">表紙 (cover)</option>
+              <option value="section">章扉 (section)</option>
+              <option value="summary">要約 (summary)</option>
+              <option value="body">本論 (body)</option>
+              <option value="wrapup">まとめ (wrapup)</option>
+              <option value="next">次のアクション (next)</option>
+            </select>
+            <input class="inp sb-title-inp" id="sbTitleInp" placeholder="スライドのタイトル">
+            <button type="button" class="btn sm" id="sbMoveUpBtn" title="上へ移動">↑</button>
+            <button type="button" class="btn sm" id="sbMoveDownBtn" title="下へ移動">↓</button>
+            <button type="button" class="btn sm danger" id="sbDeleteBtn" title="このカードを削除">削除</button>
+            <button type="button" class="btn sm primary" id="sbSaveCardBtn">保存</button>
+          </div>
+          <div class="sb-grid">
+            <label class="sb-field">
+              <span>要点（1 行 1 箇条書き）</span>
+              <textarea class="inp sb-ta" id="sbPointsTa" rows="6" placeholder="要点を 1 行ずつ入力"></textarea>
+            </label>
+            <label class="sb-field">
+              <span>ビジュアル構成案（図表・レイアウトのヒント）</span>
+              <textarea class="inp sb-ta" id="sbVisualTa" rows="6" placeholder="例: 左に課題 3 点、右に導入効果の棒グラフ"></textarea>
+            </label>
+          </div>
+          <label class="sb-field">
+            <span>スピーカーノート / 話し方メモ</span>
+            <textarea class="inp sb-ta" id="sbScriptTa" rows="3" placeholder="発表時のトークスクリプトや補足メモ"></textarea>
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<div class="toast" id="toast"></div>
+
+<script src="slide-page.js?v=0.1.0"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "format": "comp-app/1",
+  "id": "comp-slide",
+  "tool_prefix": "comp_slide",
+  "label": "comp-slide（スライド＆ストーリーボード）",
+  "icon": "📽️",
+  "summary": "AI とユーザーが 1 つのスライド GUI を共有してストーリーボード設計・PowerPoint(PPTX)生成・編集・プレビュー確認を行う",
+  "version": "0.1.0",
+  "entry": "comp_slide_app",
+  "requires_python": ">=3.11",
+  "ui": {
+    "kit": ["scribe", "canvas"],
+    "scribe": {"layout": "canvas"},
+    "window": {"width": 1440, "height": 920}
+  }
+}
