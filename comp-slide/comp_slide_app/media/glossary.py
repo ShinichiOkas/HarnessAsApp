@@ -10,9 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
-import secrets
 import threading
 import unicodedata
 from collections.abc import Iterable, Mapping
@@ -20,6 +18,8 @@ from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+from comp_sdk.files import write_json
 
 logger = logging.getLogger(__name__)
 
@@ -179,20 +179,8 @@ def _load_for_write(data_dir: Path) -> list[GlossaryEntry]:
 
 
 def save_glossary(data_dir: Path, entries: Iterable[GlossaryEntry]) -> None:
-    """一時ファイル→`os.replace` で安全に保存する。"""
-    path = glossary_path(data_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    payload = [e.to_dict() for e in entries]
-    try:
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
+    """辞書を丸ごと保存する（途中で失敗しても前の辞書が残る）。"""
+    write_json(glossary_path(data_dir), [e.to_dict() for e in entries])
 
 
 def _index_of(entries: list[GlossaryEntry], term: str) -> int:

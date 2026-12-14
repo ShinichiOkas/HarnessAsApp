@@ -16,6 +16,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from comp_sdk.files import write_json
+
 from . import rag as rag_mod
 from . import tree
 from .rag import RagEngine
@@ -118,14 +120,11 @@ class Sources:
 
     def _save_state_sync(self, state: dict[str, list[str]], doc_id: str | None = None) -> None:
         p = self._state_path(doc_id)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".tmp")
         payload = {
             "folders": list(dict.fromkeys(state.get("folders") or [])),
             "excluded": sorted(set(state.get("excluded") or [])),
         }
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, p)
+        write_json(p, payload)
 
     def _find_registered_sync(self, path: str, doc_id: str | None = None) -> str | None:
         if not isinstance(path, str) or not path.strip():

@@ -159,3 +159,12 @@
 .att-item:hover .ctree-act { display: inline; }
 .workspace-tree-panel li .ctree-act:hover,
 .att-item .ctree-act:hover { color: var(--accent); }
+
+/* 少しの間だけ出る知らせ（CompDom.toast） */
+.comp-toast {
+  position: fixed; left: 50%; bottom: 48px; transform: translateX(-50%); z-index: 9999;
+  padding: 8px 16px; border-radius: 10px; font-size: 12px; color: var(--ink);
+  background: var(--elevated); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop);
+  opacity: 0; pointer-events: none; transition: opacity .2s;
+}
+.comp-toast.show { opacity: 1; }

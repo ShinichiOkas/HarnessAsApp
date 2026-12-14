@@ -19,7 +19,7 @@
   var S = { doc: null, state: null, table: null, headers: {}, sheets: [], results: {}, kind: {}, run: null, polling: null,
             selRow: null, fold: true, sel: null, edit: null, human: {}, loadedKey: '', built: false, undo: [], readonly: false };
 
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var esc = CompDom.esc, toast = CompDom.toast;
   function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
   function band(text, kind) { if (text && window.CompScribe) CompScribe.say(text, kind || 'warn'); }
   function call(name, args) {
@@ -257,7 +257,6 @@
       return r;
     }).catch(function () { return null; });
   }
-  function toast(t) { var el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(S.toastT); S.toastT = setTimeout(function () { el.classList.remove('show'); }, 2200); }
 
   // ---- セルの直接編集
   function openEdit(l, r) {

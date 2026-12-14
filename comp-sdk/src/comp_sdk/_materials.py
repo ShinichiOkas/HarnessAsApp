@@ -13,12 +13,12 @@ import json
 import os
 import re
 import shutil
-import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from ._ports import SYSTEM_CLOCK, Clock, Pulse
+from .files import write_json
 from ._types import (
     CALLERS,
     MATERIAL_ACTIONS_ALL,
@@ -140,20 +140,6 @@ def _rel_problem(rel: str) -> str | None:
 
 def _rel_key(rel: str) -> str:
     return os.path.normcase(PurePosixPath(rel.replace("\\", "/")).as_posix())
-
-
-def _write_json(path: Path, obj: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
-    for attempt in range(20):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if attempt == 19:
-                raise
-            time.sleep(0.03)
 
 
 def _read_json(path: Path) -> Any:
@@ -433,7 +419,7 @@ class Materials:
             new[key] = {"folder": folder, "files": files}
         else:
             new.pop(key, None)
-        await asyncio.to_thread(_write_json, self._doc_dir / EXCLUDES_FILE, new)
+        await asyncio.to_thread(write_json, self._doc_dir / EXCLUDES_FILE, new)
         self._excludes = new
         return None
 
@@ -559,7 +545,7 @@ class Materials:
                     if (mt := re.match(r"(m[1-9][0-9]*)-", c.name))
                 ]
             n = 1 + max(used + [0])
-        _write_json(idx, {"next_id": n + 1})
+        write_json(idx, {"next_id": n + 1})
         return f"m{n}"
 
     async def _store(
@@ -599,7 +585,7 @@ class Materials:
                 size=size,
                 note=note,
             )
-            _write_json(d / "meta.json", m.to_json())
+            write_json(d / "meta.json", m.to_json())
             return m
 
         m = await asyncio.to_thread(write)
@@ -764,10 +750,10 @@ class Materials:
         if m.kind == "expertise":
             self._expertise = [updated if x.id == m.id else x for x in self._expertise]
             pins = [x.source["file"] for x in self._expertise if x.pinned and "file" in x.source]
-            await asyncio.to_thread(_write_json, self._doc_dir / EXPERTISE_PINS_FILE, pins)
+            await asyncio.to_thread(write_json, self._doc_dir / EXPERTISE_PINS_FILE, pins)
         else:
             self._materials = [updated if x.id == m.id else x for x in self._materials]
-            await asyncio.to_thread(_write_json, self._doc_dir / m.id / "meta.json", updated.to_json())
+            await asyncio.to_thread(write_json, self._doc_dir / m.id / "meta.json", updated.to_json())
         verb = "ピン留めしました" if pinned else "ピン留めを外しました"
         return updated, f"資料『{m.title}』を{verb}"
 

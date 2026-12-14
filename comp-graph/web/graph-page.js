@@ -828,15 +828,7 @@
             (extra || []).forEach(function (x) { row.appendChild(x); });
             return row;
         }
-        function mk(tag, attrs) {
-            var el = document.createElement(tag);
-            Object.keys(attrs || {}).forEach(function (k) {
-                if (k === 'text') el.textContent = attrs[k];
-                else if (k === 'class') el.className = attrs[k];
-                else el.setAttribute(k, attrs[k]);
-            });
-            return el;
-        }
+        var mk = CompDom.el;
         function selectOf(options, name) {
             var s = mk('select', { class: 'ms-field-v', 'data-field': name });
             options.forEach(function (o) { s.appendChild(mk('option', { value: o[0], text: o[1] })); });

@@ -450,11 +450,3 @@ button { font: inherit; color: inherit; }
 .insp-k { font-size: 10px; color: var(--muted); font-weight: 700; }
 .insp-v { color: var(--ink); word-break: break-word; white-space: pre-wrap; }
 
-/* トースト */
-.toast {
-  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
-  background: var(--code-bg); color: var(--code-ink); padding: 7px 14px;
-  border-radius: 999px; font-size: 12px; box-shadow: var(--shadow-pop);
-  opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 9999;
-}
-.toast.show { opacity: 1; }

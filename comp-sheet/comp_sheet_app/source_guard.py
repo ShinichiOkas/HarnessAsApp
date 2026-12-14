@@ -17,6 +17,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from comp_sdk.files import write_json
+
 from . import xlsx_add_sheet
 
 log = logging.getLogger(__name__)
@@ -50,11 +52,8 @@ def _read(s: Any) -> dict[str, Any] | None:
 
 
 def _write(s: Any, record: dict[str, Any]) -> bool:
-    target = Path(s.app.data_dir) / _RECORD
-    tmp = target.with_name(_RECORD + ".tmp")
     try:
-        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, target)
+        write_json(Path(s.app.data_dir) / _RECORD, record)
         return True
     except OSError as e:
         log.warning("source guard: %s not written: %r", _RECORD, e)

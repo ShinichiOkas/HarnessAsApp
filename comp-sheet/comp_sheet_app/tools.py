@@ -261,15 +261,16 @@ def edit_table(s: Any, ops: Any, why: str, target: str | None = None) -> dict[st
             if is_locked(path):
                 raise ToolRefused(f"{path.name} が Excel で開かれています。閉じてから表を変えてください")
             gen = new_book.keep_generation(s, path)
-        new_book.rewrite_sheets(
-            path,
-            [after_main] + extra,
-            drop=(
-                str(st.get("sheet") or "")
-                if not fresh and old_book and str(st.get("sheet") or "") != after_main.get("sheet")
-                else ""
-            ),
-        )
+        with s.app.artifacts.writing(path):
+            new_book.rewrite_sheets(
+                path,
+                [after_main] + extra,
+                drop=(
+                    str(st.get("sheet") or "")
+                    if not fresh and old_book and str(st.get("sheet") or "") != after_main.get("sheet")
+                    else ""
+                ),
+            )
         new_book.remember_sheets(s, path, extra)
         if gen is not None:
             s.app.logger.info("edit table: previous %s kept as %s", path.name, gen.name)
@@ -347,7 +348,7 @@ def edit_table(s: Any, ops: Any, why: str, target: str | None = None) -> dict[st
         for addr in writes:
             s.human_cells.discard(addr)
         try:
-            with s.write_lock:
+            with s.write_lock, s.app.artifacts.writing(path):
                 write_cells(path, before["sheet"], writes, formulas=True, numbers=True)
         except BookLocked as e:
             s.app.logger.warning("edit table: %s; the cells wait (written as text later)", e)
@@ -402,7 +403,6 @@ def edit_table(s: Any, ops: Any, why: str, target: str | None = None) -> dict[st
         s.result_kind.clear()
         s.human_cells.clear()
         s.bound = None
-    outside.wrote(s)
     s.table = None
     s.table_rev = getattr(s, "table_rev", 0) + 1
     s.save()

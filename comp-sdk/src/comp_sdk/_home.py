@@ -20,6 +20,7 @@ from typing import Any
 from ._board import Board
 from ._outside import OutsideMerge
 from ._ports import Clock, Pulse
+from .files import write_atomic, write_json
 from ._types import (
     AUTOSAVE_DEBOUNCE,
     EXTERNAL_POLL_INTERVAL,
@@ -103,21 +104,8 @@ def _importer_suffixes(spec: WhiteboardSpec) -> tuple[str, ...]:
 
 
 def _write_atomic(path: str, data: bytes) -> tuple[int, float]:
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.comp-tmp")
-    tmp.write_bytes(data)
-    for attempt in range(20):
-        try:
-            os.replace(tmp, p)
-            break
-        except PermissionError:
-            if attempt == 19:
-                with contextlib.suppress(OSError):
-                    tmp.unlink(missing_ok=True)
-                raise
-            time.sleep(0.03)
-    st = p.stat()
+    write_atomic(path, data)
+    st = os.stat(path)
     return (int(st.st_size), float(st.st_mtime))
 
 
@@ -144,10 +132,6 @@ def _read_json(path: Path) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-
-
-def _write_json(path: Path, obj: Any) -> None:
-    _write_atomic(str(path), json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
 def _move_cross_drive(src: str, dst: Path) -> None:
@@ -280,6 +264,11 @@ class HomeKeeper:
         return self._home
 
     @property
+    def exports_dir(self) -> Path:
+        """Where exports without a chosen path go."""
+        return Path(self._home.folder) / EXPORTS_DIR
+
+    @property
     def orphaned(self) -> bool:
         return self._orphan
 
@@ -387,7 +376,7 @@ class HomeKeeper:
             return
         obj = {"last_active": {"path": snap.path, "doc_id": snap.doc_id, "name": snap.name}}
         try:
-            await asyncio.to_thread(_write_json, self._state_path(), obj)
+            await asyncio.to_thread(write_json, self._state_path(), obj)
         except OSError as exc:
             self._log.warning("home: could not write state.json (%s)", exc)
 
@@ -396,7 +385,7 @@ class HomeKeeper:
         la = state.get("last_active") if isinstance(state, dict) else None
         if isinstance(la, dict) and isinstance(la.get("path"), str) and _norm(la["path"]) == _norm(deleted_path):
             with contextlib.suppress(OSError):
-                await asyncio.to_thread(_write_json, self._state_path(), {"last_active": None})
+                await asyncio.to_thread(write_json, self._state_path(), {"last_active": None})
 
     # ------------------------------------------------------------------
     # Document operations
@@ -566,7 +555,7 @@ class HomeKeeper:
         if self._ids_cache.get(key) == obj:
             return
         try:
-            await asyncio.to_thread(_write_json, p, obj)
+            await asyncio.to_thread(write_json, p, obj)
             self._ids_cache[key] = obj
         except OSError as exc:
             self._log.warning("home: could not write ids file %s (%s)", p, exc)
@@ -778,7 +767,7 @@ class HomeKeeper:
         if not isinstance(data, (bytes, bytearray)):
             raise TypeError("write_export data must be bytes")
 
-        exports_dir = Path(self._home.folder) / EXPORTS_DIR
+        exports_dir = self.exports_dir
         await asyncio.to_thread(lambda: exports_dir.mkdir(parents=True, exist_ok=True))
         target = exports_dir / raw_name
         if not _inside(target, exports_dir):
@@ -787,6 +776,7 @@ class HomeKeeper:
             await self._direct.write(str(target), bytes(data))
         except HomeIOError as exc:
             raise ToolRefused(f"書き出しに失敗しました: {exc.message}") from exc
+        self._log.info("exported %s (%d bytes)", target, len(data))
         return target
 
     async def rename(self, old_name: str, new_name: str) -> DocEntry | Refusal:

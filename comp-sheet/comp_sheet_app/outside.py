@@ -1,7 +1,7 @@
 """アプリの外で書き換えられたブックの取り込み（自由制作レーン）。
 
 AI がスクリプトで xlsx を作り直す・人が Excel で直して保存する、を盤と窓に反映する。見張りの輪は持たない:
-- 表を読む（`app._read_table`）たびに、読む前のファイルの更新時刻と大きさを控える（`Sheet.book_seen`）。
+- 気づく仕組み（前に読んだ形の控え・自分の書き込みを数えない・書きかけなら次の回）は SDK の `app.artifacts`。
 - 窓の定期の問い合わせ・`comp_sheet_table` の status が `check` を呼び、控えと違えば読み直して `table_rev` を進める。
   窓は `table_rev` が変わると表を描き直す。
 - AI は書き終えたら `sync_book`（action="sync"）を呼ぶ。ほかのブックへの切り替えと、出来の検査もここで行う。
@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from comp_sdk import ToolRefused, no_doc_message
+from comp_sdk import FileLook, ToolRefused, no_doc_message
 
 from . import persist, shell_bridge, xlsx_read
 
@@ -28,14 +28,6 @@ SHOWN = 10
 CLIP = 60
 
 
-def _signature(book: str) -> tuple[int, int] | None:
-    try:
-        st = os.stat(book)
-    except OSError:
-        return None
-    return (st.st_mtime_ns, st.st_size)
-
-
 def _clean(value: Any) -> str:
     return str(value).replace("\r\n", "\n").strip()
 
@@ -44,36 +36,22 @@ def _clip(value: str) -> str:
     return value if len(value) <= CLIP else value[:CLIP] + "…"
 
 
-def before_read(s: Any) -> tuple[str, tuple[int, int] | None]:
-    """読む前の控え。読んでいる間に書き換えられても、次の `changed` で気づける。"""
-    book = str(s.state.get("book") or "")
-    return book, _signature(book)
-
-
 def changed(s: Any) -> bool:
     """最後に読んだ後で、アプリの外からブックが書き換えられたか。"""
-    book, sig = before_read(s)
-    seen = s.book_seen
-    return bool(seen and sig and seen[0] == book and seen[1] != sig)
+    return s.app.artifacts.changed(str(s.state.get("book") or ""))
 
 
-def wrote(s: Any) -> None:
-    """アプリが自分で書いた直後に呼ぶ。その書き込みを外の変更に数えない。"""
-    s.book_seen = before_read(s)
-
-
-def after_read(s: Any, seen: tuple[str, tuple[int, int] | None], rows: dict[int, dict[str, str]]) -> bool:
+def after_read(s: Any, seen: FileLook, rows: dict[int, dict[str, str]]) -> bool:
     """読み終えた表を控え、外の変更なら窓に描き直させる（True を返す）。人が窓で直した値との違いも調べる。"""
-    moved = bool(s.book_seen and s.book_seen[0] == seen[0] and s.book_seen[1] != seen[1])
-    s.book_seen = seen
+    moved = s.app.artifacts.accept(seen)
     if moved:
         s.table_rev += 1
         for key in [k for k, kind in s.result_kind.items() if kind == "written"]:
             s.result_kind.pop(key, None)  # 書いた結果の正はブック
             s.results.pop(key, None)
         refs = getattr(s, "_llm_refs", None) or {}
-        s._llm_refs = {k: v for k, v in refs.items() if k[1] != seen[0]}
-        log.info("%s was changed outside the app; the table is read again", Path(seen[0]).name)
+        s._llm_refs = {k: v for k, v in refs.items() if k[1] != seen.path}
+        log.info("%s was changed outside the app; the table is read again", Path(seen.path).name)
     before = s.changed_edits
     now: dict[str, dict[str, str]] = {}
     mine = persist.owner(s) == (s.state.get("book"), s.state.get("sheet"))  # 切り替えた前のブックの印とは比べない
@@ -101,14 +79,7 @@ def check(s: Any) -> bool:
     """外の変更があれば読み直す。行バッチの途中は待ち、書きかけで読めなければ次の回に任せる。"""
     from . import app as _app
 
-    if s.run.get("running") or not changed(s):
-        return False
-    try:
-        _app._read_table(s)
-    except Exception as e:  # noqa: BLE001
-        log.info("the changed workbook is not readable yet: %r", e)
-        return False
-    return True
+    return s.app.artifacts.check(str(s.state.get("book") or ""), lambda: _app._read_table(s), busy=bool(s.run.get("running")))
 
 
 def issues(book: str, sheet: str, header_row: int) -> list[str]:

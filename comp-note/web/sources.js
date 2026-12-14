@@ -25,7 +25,7 @@
     function excludeKey(folder, rel) { return folder + '::' + rel; }
     function joinRel(sub, name) { return sub ? sub + '/' + name : name; }
     function normPath(p) { return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); }
-    function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function esc(s) { return global.CompDom.esc(s); }
     function errText(e) { return e && e.message ? e.message : String(e); }
 
     function fileIcon(name) {

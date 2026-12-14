@@ -7,18 +7,15 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
-import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from . import markdown_board as MB
 from ._types import Op, ToolRefused
+from .files import export_target, write_export
 
 __all__ = ["MarkdownFiles", "expertise_kwargs", "op_json"]
-
-logger = logging.getLogger(__name__)
 
 
 def op_json(op: Op) -> str:
@@ -65,13 +62,15 @@ class MarkdownFiles:
         text = MB.text_of(snap.doc)
         cleaned = (path or "").strip()
         if cleaned:
-            target = _export_target(cleaned)
-            return await asyncio.to_thread(lambda: _write_atomic(target, self._export_bytes(text)))
+            target = export_target(cleaned, ".md")
+            data = await asyncio.to_thread(self._export_bytes, text)
+            return _exported(await asyncio.to_thread(write_export, target, data), len(data))
         data = await asyncio.to_thread(self._export_bytes, text)
         filename = f"{snap.name}.md"
         home = self._app.home
         if home is None:
-            return await asyncio.to_thread(_write_atomic, Path(self._app.data_dir) / "exports" / filename, data)
+            target = Path(self._app.data_dir) / "exports" / filename
+            return _exported(await asyncio.to_thread(write_export, target, data), len(data))
         return _exported(await home.write_export(filename, data), len(data))
 
     async def sync(self, source_path: str) -> dict[str, Any]:
@@ -126,35 +125,7 @@ class MarkdownFiles:
         return data
 
 
-def _export_target(path: str) -> Path:
-    if "\x00" in path or not os.path.isabs(path):
-        raise ToolRefused("書き出し先のパス（絶対パス）が要ります。")
-    target = Path(path)
-    if target.suffix.lower() != ".md":
-        target = target.with_suffix(".md")
-    if target.is_dir():
-        raise ToolRefused("書き出し先がフォルダです。ファイル名を指定してください。")
-    return target
-
-
-def _write_atomic(target: Path, data: bytes) -> dict[str, Any]:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(target.name + ".tmp")
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, target)
-    except OSError as exc:
-        logger.error("degraded: export to %s failed: %s", target, exc)
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise ToolRefused(f"書き出せませんでした（{exc}）。") from exc
-    return _exported(target, len(data))
-
-
 def _exported(target: Path, size: int) -> dict[str, Any]:
-    logger.info("exported markdown document: %s (%d bytes)", target, size)
     return {
         "ok": True,
         "status": "ok",

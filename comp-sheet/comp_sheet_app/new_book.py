@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from comp_sdk import ToolRefused
+from comp_sdk.files import write_atomic, write_json
 
 from . import board as B
 
@@ -60,9 +62,6 @@ CREATOR = "comp-sheet"  # 作ったブックの印（docProps の作成者）。
 def create(path: Path, headers: dict[str, str], sheet: str = SHEET_NAME, rows: list[list[str]] | None = None) -> None:
     """ブック（シート 1 枚）を作り、見出し（{列の文字: 見出し}）を 1 行目に、rows を 2 行目から入れる。
     一時ファイルに作ってから置き換える（途中で落ちても前のファイルが残る）。"""
-    import os
-    import tempfile
-
     import openpyxl
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -76,14 +75,14 @@ def create(path: Path, headers: dict[str, str], sheet: str = SHEET_NAME, rows: l
         for i, v in enumerate(row):
             if v not in (None, ""):
                 ws.cell(row=j + 2, column=i + 1, value=str(v))
-    fd, tmp = tempfile.mkstemp(suffix=".xlsx", dir=str(path.parent))
-    os.close(fd)
-    try:
-        wb.save(tmp)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    save_workbook(wb, path)
+
+
+def save_workbook(wb: Any, path: Path) -> None:
+    """openpyxl のブックを丸ごと書く（途中で失敗しても前のブックが残る）。"""
+    buf = io.BytesIO()
+    wb.save(buf)
+    write_atomic(path, buf.getvalue())
 
 
 def _typed(v: Any) -> Any:
@@ -169,10 +168,7 @@ def remember_sheets(s: Any, path: Path, extra: list[dict[str, Any]]) -> None:
         mine = record.setdefault(_made_key(path), {})
         mine.update({n: _fingerprint(wb[n]) for n in (str(t.get("sheet") or SHEET_NAME) for t in extra)
                      if n in wb.sheetnames})
-        target = Path(s.app.data_dir) / _MADE
-        tmp = target.with_name(_MADE + ".tmp")
-        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, target)
+        write_json(Path(s.app.data_dir) / _MADE, record)
     except (OSError, ValueError, KeyError) as e:
         s.app.logger.warning("new book: degraded: %s not written: %r", _MADE, e)
 
@@ -181,8 +177,6 @@ def rewrite_sheets(path: Path, tables: list[dict[str, Any]], drop: str = "") -> 
     """comp-sheet が作ったブックの、シート（table_ops の表の形: sheet・header_row・columns・rows）を丸ごと書き直す。
     ほかのシートはそのまま残す。`drop` は名前を替えた前のシート（消す）。一時ファイルに書いてから置き換える。
     同じ名前のシートは消して書き直すので、呼ぶ前に `usable_aggregates` で確かめる。"""
-    import tempfile
-
     import openpyxl
 
     wb = openpyxl.load_workbook(path)
@@ -207,14 +201,7 @@ def rewrite_sheets(path: Path, tables: list[dict[str, Any]], drop: str = "") -> 
                 if v not in (None, ""):
                     ws[f"{letter}{row['r']}"] = _typed(v)  # "=…" は openpyxl が式として書く
     wb.properties.creator = CREATOR
-    fd, tmp = tempfile.mkstemp(suffix=".xlsx", dir=str(path.parent))
-    os.close(fd)
-    try:
-        wb.save(tmp)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    save_workbook(wb, path)
 
 
 def keep_generation(s: Any, path: Path, keep: int = 20) -> Path | None:

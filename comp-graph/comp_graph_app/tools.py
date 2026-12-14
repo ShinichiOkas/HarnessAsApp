@@ -14,11 +14,10 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
-import os
-from pathlib import Path
 from typing import Any, Callable
 
 from comp_sdk import ToolRefused
+from comp_sdk.files import export_target, write_export
 
 from . import export as X
 from . import layout as L
@@ -37,11 +36,6 @@ EXPORT_MAX_BYTES = 40 * 1024 * 1024
 PNG_SIGNATURE = bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 
 
-def _with_suffix(path: str, suffix: str) -> Path:
-    p = Path(path)
-    return p if p.suffix.lower() == suffix else p.with_suffix(suffix)
-
-
 def export_to_path(caller: str, path: str, kind: str, content: str) -> dict[str, Any]:
     """人が選んだパスへ SVG・PNG を書く（`comp_graph_export` の中身）。断るときは `ToolRefused`。"""
     if caller != "human":
@@ -53,13 +47,11 @@ def export_to_path(caller: str, path: str, kind: str, content: str) -> dict[str,
     suffix = EXPORT_KINDS.get(kind)
     if suffix is None:
         raise ToolRefused(f"kind は {'・'.join(EXPORT_KINDS)} のどれかです（JSON は文書のメニューの「書き出し…」）。")
-    if not isinstance(path, str) or not path.strip() or not os.path.isabs(path):
-        raise ToolRefused("書き出し先のパス（絶対パス）が要ります。")
+    target = export_target(path, suffix)
     if not isinstance(content, str) or not content:
         raise ToolRefused("書き出す中身がありません。")
     if len(content) > EXPORT_MAX_BYTES:
         raise ToolRefused(f"書き出す中身が大きすぎます（{EXPORT_MAX_BYTES // (1024 * 1024)}MB まで）。")
-    target = _with_suffix(path.strip(), suffix)
     if kind == "png":
         raw = content.split(",", 1)[1] if content.startswith("data:") else content
         try:
@@ -73,18 +65,7 @@ def export_to_path(caller: str, path: str, kind: str, content: str) -> dict[str,
         if "<svg" not in content[:2048]:
             raise ToolRefused("SVG の中身ではありません。")
         data = content.encode("utf-8")
-    tmp = target.with_name(target.name + ".tmp")
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, target)
-    except OSError as e:
-        log.error("degraded: export to %s failed: %s", target, e)
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise ToolRefused(f"書き出せませんでした（{e}）。") from e
-    log.info("exported %s (%s, %d bytes)", target, kind, len(data))
+    write_export(target, data)
     return {"ok": True, "path": str(target), "name": target.name, "kind": kind, "bytes": len(data)}
 
 

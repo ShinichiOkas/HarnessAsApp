@@ -19,6 +19,8 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from comp_sdk.files import safe_stem
+
 from . import board as B
 from .layout import CARD_CHARS_PER_LINE, CARD_DESC_LINES_MAX, CARD_LINE_HEIGHT, estimate_size
 
@@ -27,10 +29,6 @@ log = logging.getLogger(__name__)
 KINDS = ("svg", "json")
 EXPORT_DIR = "exports"
 DEFAULT_NAME = "graph"
-NAME_MAX = 80
-_RESERVED = frozenset(
-    {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
-)
 
 # 頁の `EXPORT_COLORS`／データ色表（comp-canvas-kit.js の DATA_COLORS）／定数（C）と同じ値
 BACKGROUND = "#ffffff"
@@ -342,19 +340,6 @@ def build_json(doc: dict[str, Any]) -> str:
 # ---- 住み家への書き出し ----------------------------------------------------------
 
 
-def safe_stem(name: Any) -> str:
-    """文書の名前 → ファイル名の幹。区切り・ドライブの `:`・制御文字・予約文字を落とし、`..` や先頭の `.` は残さない。"""
-    s = str(name or "")
-    s = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", s)
-    s = re.sub(r"\s+", " ", s).strip(" .")
-    s = s[:NAME_MAX].strip(" .")
-    if not s or s.replace("_", "") == "":
-        return DEFAULT_NAME
-    if s.split(".")[0].upper() in _RESERVED:  # Windows の予約名（CON.svg なども書けない）
-        s = "_" + s
-    return s
-
-
 def check_kind(kind: Any) -> str:
     k = "svg" if kind is None or kind == "" else kind
     if not isinstance(k, str) or k.strip().lower() not in KINDS:
@@ -373,7 +358,7 @@ async def export_home(app: Any, snap: Any, kind: str = "svg") -> dict[str, Any]:
     k = check_kind(kind)
     text = build_svg(snap.doc) if k == "svg" else build_json(snap.doc)
     data = text.encode("utf-8")
-    filename = f"{safe_stem(snap.name)}.{k}"
+    filename = f"{safe_stem(snap.name, DEFAULT_NAME)}.{k}"
     try:
         written = app.home.write_export(filename, data)
         if inspect.isawaitable(written):

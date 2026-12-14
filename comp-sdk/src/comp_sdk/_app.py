@@ -25,6 +25,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
+from ._artifacts import ArtifactWatch
 from ._instance import InstanceInfo, InstanceLock, home_key
 from ._kit import default_kit
 from ._logjson import drop_mcp_root_handlers, flush_all, mark_root_handlers_added_since, setup as setup_logging
@@ -192,6 +193,7 @@ class App:
         self.id: str = self.manifest.id
         self.root: Path = self.manifest.root
         self.logger: logging.Logger = logging.getLogger(f"comp.{self.id}")
+        self.artifacts = ArtifactWatch(self.logger)
         self._environ: dict[str, str] = dict(os.environ) if environ is None else dict(environ)
 
         data_override = (self._environ.get("COMP_APP_DATA_DIR") or "").strip()

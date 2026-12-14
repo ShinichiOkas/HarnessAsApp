@@ -14,6 +14,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from comp_sdk.files import write_json
+
 from . import table_ops
 
 log = logging.getLogger(__name__)
@@ -69,11 +71,8 @@ def note_added(s: Any, book: str | Path, source: str, sheets: list[str], ops: li
             new_order.update({_order_of(o): table_ops.describe([o]) for o in ops
                               if o.get("op") in _ROW_ORDER and _order_of(o) not in had})
         mine[name] = {"source": source, "ops": ops}
-    target = Path(s.app.data_dir) / _RECORD
-    tmp = target.with_name(_RECORD + ".tmp")
     try:
-        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, target)
+        write_json(Path(s.app.data_dir) / _RECORD, record)
     except OSError as e:
         log.warning("derived ops: degraded: %s not written: %r", _RECORD, e)
     out = {"sheet_ops": f"「{'」「'.join(sheets)}」を作った op: {_text(ops)}。{HOW}"}

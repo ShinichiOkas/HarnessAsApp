@@ -18,6 +18,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
+from comp_sdk.files import write_json
+
 FORMAT = "comp-sheet-results/2"
 OLD_FORMAT = "comp-sheet-results/1"
 FILE_NAME = "results.json"
@@ -60,9 +62,7 @@ class Persister:
         if data is None:
             return False  # 次の tick が拾う
         try:
-            tmp = self.path.with_name(self.path.name + ".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.path)
+            write_json(self.path, data, indent=None)
         except OSError:
             if self.logger:
                 self.logger.exception("results.json を書けません（結果は窓を閉じると失われます）")

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from comp_sdk import App, ToolRefused
+from comp_sdk.files import export_target, write_export
 
 from . import board as B
 from . import (
@@ -67,7 +68,6 @@ class Sheet:
         self.panels = shell_bridge.Panels(self)
         self.prev_trial: dict[str, Any] | None = None
         self.table_rev: int = 0
-        self.book_seen: tuple[str, tuple[int, int] | None] | None = None
         self.changed_edits: dict[str, dict[str, str]] = {}
         self.csv_source: dict[str, str] | None = None
 
@@ -133,7 +133,7 @@ def _read_table(s: Sheet) -> dict[str, Any]:
         return _blank_table(s)
     if not st["sheet"]:
         raise ToolRefused("ブックとシートを選んでください")
-    seen = outside.before_read(s)
+    seen = s.app.artifacts.look(st["book"])
     try:
         if not st.get("header_row"):
             st["header_row"] = xlsx_read.guess_header_row(st["book"], st["sheet"])
@@ -235,16 +235,14 @@ def _flush_locked(s: Sheet) -> None:
         )
         return
     extra = columns.header_cells(s, book, sheet, pending_batch)
-    moved = outside.changed(s)
     try:
-        n = write_cells(book, sheet, {**pending_batch, **extra})
+        with s.app.artifacts.writing(book):
+            n = write_cells(book, sheet, {**pending_batch, **extra})
     except BookLocked as e:
         s.run["locked"] = True
         s.run["message"] = str(e)
         s.app.logger.warning("write waits: %s", e)
         return
-    if not moved:  # 外の変更がまだ読めていなければ、控えを残して次の確かめに任せる
-        outside.wrote(s)
     s.run["locked"] = False
     columns.written(s, extra)
     for addr, v in pending_batch.items():
@@ -599,11 +597,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
     @app.human_tool
     def comp_sheet_export_csv_dialog(caller: str, path: str, text: str) -> dict[str, Any]:
         """人が保存ダイアログで選んだパスへ CSV を書き出す（GUI 専用）。"""
-        p = Path(str(path or "").strip().strip('"'))
-        if not p.parent.is_dir():
-            raise ToolRefused(f"書き出す先のフォルダがありません: {p.parent}")
-        p.write_text(text, encoding="utf-8", newline="")
-        app.logger.info("exported %d chars to %s", len(text), p.name)
+        p = write_export(export_target(path, ".csv"), text.encode("utf-8"))
         return {"ok": True, "path": str(p)}
 
     columns.register(app, s)

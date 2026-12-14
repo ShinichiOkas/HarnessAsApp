@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from collections.abc import Callable
 from pathlib import Path
+
+from comp_sdk.files import write_json
 
 __all__ = [
     "DEFAULT_IMAGE_MAX_EDGE",
@@ -92,7 +93,5 @@ def save_image_max_edge(value: int) -> int:
     except (OSError, ValueError):
         current = {}
     current["image_max_edge"] = value
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    write_json(path, current)
     return value

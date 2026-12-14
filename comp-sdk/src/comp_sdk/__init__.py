@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from . import markdown_board
 from ._app import App
+from ._artifacts import ArtifactWatch, FileLook
 from ._types import (
     CHAT_KINDS,
     REPLACE_ACTION,
@@ -21,10 +22,12 @@ __version__ = "0.1.0"
 
 __all__ = [
     "App",
+    "ArtifactWatch",
     "CHAT_KINDS",
     "DefinitionError",
     "Doc",
     "ExpertiseSpec",
+    "FileLook",
     "Op",
     "OpFailure",
     "REPLACE_ACTION",

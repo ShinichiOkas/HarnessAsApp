@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from comp_sdk.files import write_json
+
 from .glossary import load_glossary
 from .reading import build_reading
 from .script import estimate_speech_seconds, notes_hash, read_notes_from_pptx, safe_doc_id
@@ -74,20 +76,6 @@ def tts_dir_for(data_dir: Path, doc_id: str) -> Path:
     return Path(data_dir) / "media" / safe_doc_id(doc_id) / "tts"
 
 
-def _atomic_write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    try:
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
-
-
 # ---------------------------------------------------------------------------
 # 声の設定（voice.json）
 # ---------------------------------------------------------------------------
@@ -144,7 +132,7 @@ def save_voice_settings(media_dir: Path, settings: VoiceSettings) -> dict[str, A
     """`media_dir / "voice.json"` に声の設定を保存する。"""
     validated = validate_voice_settings(settings.voice, settings.rate, settings.pitch)
     data = validated.to_dict()
-    _atomic_write_json(Path(media_dir) / "voice.json", data)
+    write_json(Path(media_dir) / "voice.json", data)
     return data
 
 
@@ -174,7 +162,7 @@ def save_audio_index(media_dir: Path, index: dict[str, Any]) -> None:
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "slides": index,
     }
-    _atomic_write_json(Path(media_dir) / "audio.json", payload)
+    write_json(Path(media_dir) / "audio.json", payload)
 
 
 def audio_file_for_entry(media_dir: Path, entry: dict[str, Any] | None) -> Path | None:

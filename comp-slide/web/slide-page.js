@@ -65,23 +65,11 @@
     busy: false,
   };
 
-  function esc(v) {
-    return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
-    });
-  }
+  var esc = CompDom.esc;
+  var toast = CompDom.toast;
 
   function clone(v) {
     return v == null ? v : JSON.parse(JSON.stringify(v));
-  }
-
-  function toast(msg) {
-    var el = $('toast');
-    if (!el) return;
-    el.textContent = String(msg || '');
-    el.classList.add('show');
-    clearTimeout(toast._t);
-    toast._t = setTimeout(function () { el.classList.remove('show'); }, 2800);
   }
 
   function band(text, kind) {

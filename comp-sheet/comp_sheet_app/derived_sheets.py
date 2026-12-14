@@ -13,7 +13,9 @@ import os
 from pathlib import Path
 from typing import Any
 
-from . import derived_ops, new_book, outside, row_notes, source_guard, table_ops, xlsx_add_sheet, xlsx_read
+from comp_sdk.files import write_json
+
+from . import derived_ops, new_book, row_notes, source_guard, table_ops, xlsx_add_sheet, xlsx_read
 from .xlsx_write import BookLocked, is_locked
 
 log = logging.getLogger(__name__)
@@ -56,11 +58,8 @@ def _remember(s: Any, book: Path, names: list[str]) -> None:
     mine = record.setdefault(_record_key(book), {})
     for n in names:
         mine[n] = xlsx_add_sheet.part_digest(book, n)
-    target = Path(s.app.data_dir) / _RECORD
-    tmp = target.with_name(_RECORD + ".tmp")
     try:
-        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, target)
+        write_json(Path(s.app.data_dir) / _RECORD, record)
     except OSError as e:
         log.warning("derived sheets: %s not written; %s will not be rebuilt later: %r", _RECORD, ", ".join(names), e)
 
@@ -111,7 +110,7 @@ def add(s: Any, book: Path, tables: list[dict[str, Any]], source_sheet: str) -> 
         return [], locked_reason(book, names)
     gen = new_book.keep_generation(s, book)
     try:
-        with s.write_lock:
+        with s.write_lock, s.app.artifacts.writing(book):
             own = replaceable(s, book, source_sheet)
             added = xlsx_add_sheet.add_sheets(book, tables, source_sheet=source_sheet, replace=own)
             _remember(s, book, added)
@@ -221,7 +220,6 @@ def into_new_sheet(s: Any, book: Path, before: dict[str, Any], ops: list[dict[st
     added, problem = add(s, book, tables, source)
     if problem:
         return refused([problem])
-    outside.wrote(s)
     s.table_rev = getattr(s, "table_rev", 0) + 1
     s.emit("saved")
     shown = main if main is not None else extra[0]

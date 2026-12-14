@@ -8,7 +8,7 @@
 <!-- UI キット（base・md・canvas・scribe）は SDK が <head> の先頭へ差し込む。区画（タイトルバー・パレット・盤・会話・
      プロパティ／📎 資料／🕘 履歴のタブ・保存の表示・知らせの帯）は殻 CompScribe が組む（図の型）。
      この頁が書くのは盤の中身（表・指示・実行）・パレット（ブック・シート・列）・行のプロパティだけ。 -->
-<link rel="stylesheet" href="sheet-board.css?v=0.1.0">
+<link rel="stylesheet" href="sheet-board.css?v=0.1.1">
 </head>
 <body>
 
@@ -77,9 +77,8 @@
 </template>
 
 <div class="celledit" id="cellEdit"><div class="ce-h"><b id="ceAddr">—</b><span>Enter で決める・Shift+Enter で改行・Esc でやめる</span></div><textarea id="ceText"></textarea></div>
-<div class="toast" id="toast"></div>
 
 <script src="instruction-parse.js?v=0.1.0"></script>
-<script src="sheet-page.js?v=0.1.0"></script>
+<script src="sheet-page.js?v=0.1.1"></script>
 </body>
 </html>

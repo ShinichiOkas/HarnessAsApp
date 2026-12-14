@@ -15,11 +15,11 @@ import io
 import logging
 import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Any
 
 from comp_sdk import ToolRefused
+from comp_sdk.files import write_atomic
 
 from . import new_book, xlsx_read
 from .xlsx_read import Column, Row, Table
@@ -98,18 +98,6 @@ def table_rows(table: Table) -> list[list[str]]:
     return out
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-
-
 def write_csv(table: Table, path: str | Path, encoding: str = "utf-8-sig") -> None:
     buf = io.StringIO(newline="")
     csv.writer(buf, lineterminator="\r\n").writerows(table_rows(table))
@@ -117,7 +105,7 @@ def write_csv(table: Table, path: str | Path, encoding: str = "utf-8-sig") -> No
         data = buf.getvalue().encode(encoding)
     except UnicodeEncodeError as e:
         raise ToolRefused(f"{encoding} で書けない文字があります（{e.reason}）。UTF-8 で書き出してください") from None
-    _atomic_write(Path(path), data)
+    write_atomic(Path(path), data)
     _log.info("csv_io: wrote %s (%s, %d bytes)", Path(path).name, encoding, len(data))
 
 
@@ -152,15 +140,7 @@ def write_new_xlsx(tables: dict[str, Table], path: str | Path) -> None:
                     c.value = str(v)
                     c.data_type = "s"
     p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(suffix=".xlsx", dir=str(p.parent))
-    os.close(fd)
-    try:
-        wb.save(tmp)
-        os.replace(tmp, p)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    new_book.save_workbook(wb, p)
     _log.info("csv_io: wrote new xlsx %s (%d sheet(s))", p.name, len(tables))
 
 

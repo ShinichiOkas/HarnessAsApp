@@ -8,13 +8,15 @@
         "comp-tokens.css",
         "comp-components.css",
         "comp-theme.js",
-        "comp-client.js"
+        "comp-client.js",
+        "comp-dom.js"
       ],
       "files": [
         "comp-tokens.css",
         "comp-components.css",
         "comp-theme.js",
-        "comp-client.js"
+        "comp-client.js",
+        "comp-dom.js"
       ]
     },
     "md": {
@@ -108,12 +110,10 @@
     "md-editor": {
       "always": false,
       "inject": [
-        "comp-dom.js",
         "comp-md-editor.css",
         "comp-md-editor.js"
       ],
       "files": [
-        "comp-dom.js",
         "comp-md-editor.css",
         "comp-md-editor.js"
       ]

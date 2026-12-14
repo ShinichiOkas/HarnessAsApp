@@ -4,14 +4,14 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
-import secrets
 import shutil
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from comp_sdk.files import write_json
 
 from ..deck.fileio import read_shared
 from .script import read_notes_from_pptx, safe_doc_id
@@ -39,20 +39,6 @@ _MOCK_MP4_BYTES = (
 
 def video_dir_for(data_dir: Path, doc_id: str) -> Path:
     return Path(data_dir) / "media" / safe_doc_id(doc_id) / "video"
-
-
-def _atomic_write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    try:
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
 
 
 def load_video_meta(video_dir: Path) -> dict[str, Any] | None:
@@ -296,5 +282,5 @@ def render_deck_video(
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "slides": slide_plans,
     }
-    _atomic_write_json(video_dir / "video.json", result)
+    write_json(video_dir / "video.json", result)
     return result

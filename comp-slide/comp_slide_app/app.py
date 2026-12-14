@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import copy
 import os
-import re
 import shutil
 import time
 from collections.abc import Mapping
@@ -18,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from comp_sdk import App, ToolRefused, no_doc_message
+from comp_sdk.files import export_target, safe_stem, write_export
 
 from . import store as S
 from .expertise import EXPERTISE
@@ -25,12 +25,20 @@ from .expertise import EXPERTISE
 PKG_DIR = Path(__file__).resolve().parent
 ROOT = PKG_DIR.parent
 FIRST_DECK = "新しいスライド"
-_FILENAME_BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 
 
-def _safe_filename(name: str, default: str = "deck") -> str:
-    cleaned = _FILENAME_BAD.sub("_", str(name or "").strip()).strip(". ")
-    return cleaned or default
+def _title(snap: Any) -> str:
+    """書き出すファイル名の幹（資料の題、無ければ文書名）。"""
+    return safe_stem((snap.doc or {}).get("title") or snap.name, "deck")
+
+
+async def _export_copy(app: App, snap: Any, src: Path, path: str, suffix: str) -> Path:
+    """`src` を、指定の絶対パスか（空なら）住み家の `exports/<題>` へ書き出す。"""
+    target = export_target(path, suffix) if str(path or "").strip().strip('"') else None
+    data = await asyncio.to_thread(src.read_bytes)
+    if target is None:
+        return await app.home.write_export(f"{_title(snap)}{suffix}", data)
+    return await asyncio.to_thread(write_export, target, data)
 
 
 def _require_doc(app: App) -> Any:
@@ -99,6 +107,7 @@ async def _commit_deck_summary(
 ) -> tuple[dict[str, Any], int]:
     snap = _require_doc(app)
     doc_copy = copy.deepcopy(snap.doc)
+    look = app.artifacts.look(S.pptx_path_for(app.data_dir, snap.doc_id))
     summary = await asyncio.to_thread(
         S.sync_deck_summary,
         doc_copy,
@@ -116,6 +125,8 @@ async def _commit_deck_summary(
     rev = latest.revision if latest is not None else snap.revision
     res = await app.board.apply(ops, rev, by=by, note=note)
     new_rev = getattr(res, "revision", rev)
+    if render:  # 画像まで描き直したときだけ、外の変更を映し終えたとみなす
+        app.artifacts.accept(look)
     return summary, new_rev
 
 
@@ -158,14 +169,15 @@ async def _build_from_storyboard_impl(
     )
     images_dir = app.data_dir / "images"
     try:
-        applied_info = await asyncio.to_thread(
-            apply_deck_operations,
-            pptx_path,
-            ops,
-            images_dir=images_dir if images_dir.is_dir() else None,
-            icons_dir=_icons_dir(app),
-            dry_run=False,
-        )
+        with app.artifacts.writing(pptx_path):
+            applied_info = await asyncio.to_thread(
+                apply_deck_operations,
+                pptx_path,
+                ops,
+                images_dir=images_dir if images_dir.is_dir() else None,
+                icons_dir=_icons_dir(app),
+                dry_run=False,
+            )
     except OperationError as exc:
         raise ToolRefused(f"ストーリーボードからの PPTX 生成に失敗しました: {exc}") from None
 
@@ -226,54 +238,15 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
     )
     app.expertise(**EXPERTISE)
 
-    known_pptx_sigs: dict[str, tuple[int, int]] = {}
-    watch_task: list[asyncio.Task[Any]] = []
+    watch_task: list[asyncio.Task[None]] = []
 
-    def _file_sig(p: Path) -> tuple[int, int] | None:
-        try:
-            st = p.stat()
-            return (st.st_mtime_ns, st.st_size)
-        except OSError:
-            return None
+    def _open_pptx() -> Path | None:
+        snap = app.board.snapshot()
+        return S.pptx_path_for(app.data_dir, snap.doc_id) if snap is not None else None
 
-    def _record_pptx_sig(doc_id: str, p: Path) -> None:
-        sig = _file_sig(p)
-        if sig is not None:
-            known_pptx_sigs[doc_id] = sig
-
-    async def _watch_pptx_loop() -> None:
-        """外部（親エージェントの直接書き込み・PowerPoint 保存）による deck.pptx 更新を自動反映する。"""
-        while True:
-            try:
-                await asyncio.sleep(2.0)
-                snap = app.board.snapshot()
-                if snap is None:
-                    continue
-                p = S.pptx_path_for(app.data_dir, snap.doc_id)
-                sig = _file_sig(p)
-                if sig is None:
-                    continue
-                prev = known_pptx_sigs.get(snap.doc_id)
-                if prev is None:
-                    known_pptx_sigs[snap.doc_id] = sig
-                    continue
-                if sig != prev:
-                    known_pptx_sigs[snap.doc_id] = sig
-                    try:
-                        await _commit_deck_summary(
-                            app,
-                            render=True,
-                            renderer="auto",
-                            by="human",
-                            note="PPTX ファイルの外部更新を自動反映",
-                        )
-                        _record_pptx_sig(snap.doc_id, p)
-                    except Exception:  # noqa: BLE001
-                        app.logger.debug("auto-sync skipped for %s (likely mid-write)", p)
-            except asyncio.CancelledError:
-                break
-            except Exception:  # noqa: BLE001
-                app.logger.debug("pptx watcher tick error", exc_info=True)
+    async def _reflect_pptx() -> None:
+        """外部（親エージェントの直接書き込み・PowerPoint 保存）による deck.pptx 更新を盤へ反映する。"""
+        await _commit_deck_summary(app, render=True, by="human", note="PPTX ファイルの外部更新を自動反映")
 
     @app.on_start
     async def _on_start() -> None:
@@ -281,7 +254,12 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         S.previews_dir(app.data_dir).mkdir(parents=True, exist_ok=True)
         (app.data_dir / "media").mkdir(parents=True, exist_ok=True)
         if _setting(app, "COMP_SLIDE_WATCH").lower() not in ("0", "false", "off"):
-            watch_task.append(asyncio.create_task(_watch_pptx_loop()))
+            watch_task.append(asyncio.create_task(app.artifacts.follow(_open_pptx, _reflect_pptx)))
+
+    @app.on_stop
+    async def _on_stop() -> None:
+        for task in watch_task:
+            task.cancel()
 
     @app.on_first_use
     async def _on_first_use() -> None:
@@ -289,7 +267,6 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         if snap is not None:
             try:
                 await _commit_deck_summary(app, render=False, by="human", note="初期同期")
-                _record_pptx_sig(snap.doc_id, S.pptx_path_for(app.data_dir, snap.doc_id))
             except Exception:  # noqa: BLE001
                 app.logger.exception("initial deck summary sync failed")
 
@@ -342,7 +319,8 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                     raise ToolRefused(f"同期元の .pptx ファイルが見つかりません: {source_path}")
                 pptx_path.parent.mkdir(parents=True, exist_ok=True)
                 if src.resolve() != pptx_path.resolve():
-                    await asyncio.to_thread(shutil.copy2, src, pptx_path)
+                    with app.artifacts.writing(pptx_path):
+                        await asyncio.to_thread(shutil.copy2, src, pptx_path)
             by = "human" if caller == "human" else "agent"
             summary, new_rev = await _commit_deck_summary(
                 app,
@@ -351,7 +329,6 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 by=by,
                 note="自由制作レーンの PPTX を同期・再描画",
             )
-            _record_pptx_sig(snap.doc_id, pptx_path)
             quality = await asyncio.to_thread(check_deck_quality, pptx_path)
             images = [
                 {
@@ -378,14 +355,15 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 raise ToolRefused("operations は 1 件以上の操作配列で指定してください。")
             images_dir = app.data_dir / "images"
             try:
-                res = await asyncio.to_thread(
-                    apply_deck_operations,
-                    pptx_path,
-                    operations,
-                    images_dir=images_dir if images_dir.is_dir() else None,
-                    icons_dir=_icons_dir(app),
-                    dry_run=bool(dry_run),
-                )
+                with app.artifacts.writing(pptx_path):
+                    res = await asyncio.to_thread(
+                        apply_deck_operations,
+                        pptx_path,
+                        operations,
+                        images_dir=images_dir if images_dir.is_dir() else None,
+                        icons_dir=_icons_dir(app),
+                        dry_run=bool(dry_run),
+                    )
             except OperationError as exc:
                 raise ToolRefused(str(exc)) from None
             if dry_run:
@@ -398,7 +376,6 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 by=by,
                 note=f"PPTX を編集（{len(operations)} 操作）",
             )
-            _record_pptx_sig(snap.doc_id, pptx_path)
             return {
                 "ok": True,
                 "result": res,
@@ -414,7 +391,6 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 theme=theme,
                 renderer=renderer,
             )
-            _record_pptx_sig(snap.doc_id, pptx_path)
             return out
 
         if act == "import_pptx":
@@ -422,7 +398,8 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             if not src.is_file() or src.suffix.lower() != ".pptx":
                 raise ToolRefused(f"取り込める .pptx ファイルが見つかりません: {source_path}")
             pptx_path.parent.mkdir(parents=True, exist_ok=True)
-            await asyncio.to_thread(shutil.copy2, src, pptx_path)
+            with app.artifacts.writing(pptx_path):
+                await asyncio.to_thread(shutil.copy2, src, pptx_path)
             by = "human" if caller == "human" else "agent"
             summary, new_rev = await _commit_deck_summary(
                 app,
@@ -431,7 +408,6 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 by=by,
                 note=f"PPTX を取り込み: {src.name}",
             )
-            _record_pptx_sig(snap.doc_id, pptx_path)
             quality = await asyncio.to_thread(check_deck_quality, pptx_path)
             return {
                 "ok": True,
@@ -443,17 +419,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             }
 
         if act == "export_pptx":
-            raw_out = str(output_path or "").strip().strip('"')
-            if not raw_out:
-                base_dir = app.workspace_dir or (app.data_dir / "exports")
-                title = str((snap.doc or {}).get("title") or snap.name or "deck")
-                dest = base_dir / f"{_safe_filename(title)}.pptx"
-            else:
-                dest = Path(raw_out)
-                if dest.suffix.lower() != ".pptx":
-                    dest = dest.with_suffix(".pptx")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            await asyncio.to_thread(shutil.copy2, pptx_path, dest)
+            dest = await _export_copy(app, snap, pptx_path, output_path, ".pptx")
             return {
                 "ok": True,
                 "output_path": str(dest),
@@ -555,12 +521,13 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             no = int(slide_no or 0)
             if no > 0 and (sub == "set" or text != ""):
                 try:
-                    await asyncio.to_thread(
-                        apply_deck_operations,
-                        pptx_path,
-                        [{"action": "set_notes", "slide_no": no, "text": str(text)}],
-                        dry_run=False,
-                    )
+                    with app.artifacts.writing(pptx_path):
+                        await asyncio.to_thread(
+                            apply_deck_operations,
+                            pptx_path,
+                            [{"action": "set_notes", "slide_no": no, "text": str(text)}],
+                            dry_run=False,
+                        )
                 except OperationError as exc:
                     raise ToolRefused(str(exc)) from None
                 by = "human" if caller == "human" else "agent"
@@ -570,7 +537,6 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                     by=by,
                     note=f"スライド #{no} の台本を更新",
                 )
-                _record_pptx_sig(snap.doc_id, pptx_path)
             report = await asyncio.to_thread(get_script_report, pptx_path, app.data_dir, snap.doc_id)
             out = dict(report) if isinstance(report, dict) else {"report": report}
             out.setdefault("ok", True)
@@ -744,21 +710,10 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
 
     @app.human_tool
     async def comp_slide_export_pptx_dialog(caller: str, path: str = "") -> dict[str, Any]:
-        """指定パス（空ならドキュメントと同名の .pptx）へ PPTX を書き出す。"""
+        """指定パス（空なら exports/<タイトル>.pptx）へ PPTX を書き出す。"""
         snap = _require_doc(app)
         pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
-        raw = str(path or "").strip().strip('"')
-        if raw:
-            dest = Path(raw)
-            if dest.suffix.lower() != ".pptx":
-                dest = dest.with_suffix(".pptx")
-        else:
-            base_dir = app.workspace_dir or (app.data_dir / "exports")
-            title = str((snap.doc or {}).get("title") or snap.name or "deck")
-            dest = base_dir / f"{_safe_filename(title)}.pptx"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(shutil.copy2, pptx_path, dest)
-        app.logger.info("exported pptx to %s", dest)
+        dest = await _export_copy(app, snap, pptx_path, path, ".pptx")
         return {"ok": True, "path": str(dest), "size": dest.stat().st_size}
 
     @app.human_tool
@@ -840,12 +795,13 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         snap = _require_doc(app)
         pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
         try:
-            await asyncio.to_thread(
-                apply_deck_operations,
-                pptx_path,
-                [{"action": "set_notes", "slide_no": no, "text": str(text)}],
-                dry_run=False,
-            )
+            with app.artifacts.writing(pptx_path):
+                await asyncio.to_thread(
+                    apply_deck_operations,
+                    pptx_path,
+                    [{"action": "set_notes", "slide_no": no, "text": str(text)}],
+                    dry_run=False,
+                )
         except OperationError as exc:
             raise ToolRefused(str(exc)) from None
         await _commit_deck_summary(
@@ -854,7 +810,6 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             by="human",
             note=f"スライド #{no} の台本を保存",
         )
-        _record_pptx_sig(snap.doc_id, pptx_path)
         state = await asyncio.to_thread(get_media_state, pptx_path, app.data_dir, snap.doc_id)
         out = dict(state) if isinstance(state, dict) else {"state": state}
         out.setdefault("ok", True)
@@ -1051,17 +1006,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         src = Path(src_str) if src_str else None
         if src is None or not src.is_file():
             raise ToolRefused("まだ動画（MP4）が作成されていません。先に「動画 ▾ → 動画を作る」を実行してください。")
-        raw = str(path or "").strip().strip('"')
-        if raw:
-            dest = Path(raw)
-            if dest.suffix.lower() != ".mp4":
-                dest = dest.with_suffix(".mp4")
-        else:
-            base_dir = app.workspace_dir or (app.data_dir / "exports")
-            title = str((snap.doc or {}).get("title") or snap.name or "deck")
-            dest = base_dir / f"{_safe_filename(title)}.mp4"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(shutil.copy2, src, dest)
+        dest = await _export_copy(app, snap, src, path, ".mp4")
         return {"ok": True, "path": str(dest), "size": dest.stat().st_size}
 
     @app.human_tool
@@ -1073,17 +1018,10 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         if not pngs:
             raise ToolRefused("プレビュー PNG がまだありません。先にプレビュー再描画を実行してください。")
         raw = str(folder or "").strip().strip('"')
-        if raw:
-            dest_dir = Path(raw)
-        else:
-            base_dir = app.workspace_dir or (app.data_dir / "exports")
-            title = str((snap.doc or {}).get("title") or snap.name or "deck")
-            dest_dir = base_dir / f"{_safe_filename(title)}_pngs"
-        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest_dir = Path(raw) if raw else app.home.exports_dir / f"{_title(snap)}_pngs"
         copied: list[str] = []
         for src in pngs:
-            dst = dest_dir / src.name
-            await asyncio.to_thread(shutil.copy2, src, dst)
+            dst = await asyncio.to_thread(write_export, export_target(str(dest_dir / src.name), ".png"), src.read_bytes())
             copied.append(str(dst))
         return {"ok": True, "folder": str(dest_dir), "count": len(copied), "files": copied}
 
