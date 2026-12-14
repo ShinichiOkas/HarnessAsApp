@@ -7,7 +7,7 @@ venv\Scripts\python.exe scripts\check_architecture.py                   # 全フ
 venv\Scripts\python.exe scripts\check_architecture.py --only comp-note  # 1 フォルダーだけ
 ```
 
-違反は `パス:行: 番号 説明` の形で出る。同じ検査が `pytest` の `tests/test_architecture.py` でも走る。
+違反は `パス:行: 番号 説明` の形で出る。同じ検査が `pytest` の `tests/test_architecture.py` でも走る。`install.bat` は最後に、アプリを起動しない検査（`--static`）だけを走らせ、違反があれば失敗で終わる。
 
 **ルールに例外は作らない。** 検査が赤くなったら実装を直す。検査には、違反を見逃す一覧・無視コメント・アプリごとの切り替えが無く、足してもいけない。ルール自体が間違っていると分かったときは、この文書と検査を同じコミットで変え、全アプリに同じように当てる。
 
@@ -40,7 +40,7 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | アプリの画面 | `comp-<name>/web/` | 盤の中身の描画と操作 | 会話欄、通信、外部 URL |
 | AI への手引き | `comp-<name>/skills/comp-<name>/SKILL.md` | ツールの一覧と作業の手順 | 実装 |
 
-**SDK が持つ機構**: stdio の MCP サーバー、共通 MCP ツール 6 本（`docs`・`read`・`write`・`reply`・`listen`・`materials`）、盤の版管理とキー単位の衝突判定、会話の記録と待受、資料、住み家（保存・外部変更の取り込み・書き出し）、GUI の HTTP サーバーと CSRF 保護、UI キットの差し込み、窓、単一オーナーと相乗り、JSONL ログ、Markdown の盤（`comp_sdk.markdown_board`）と、そのアプリが共通に要る書き出し・外部ファイルの取り込み・専門知識の組み立て（`comp_sdk.markdown_app`）、プレビューと直接編集の面（UI キットの `md-editor`）。
+**SDK が持つ機構**: stdio の MCP サーバー、共通 MCP ツール 6 本（`docs`・`read`・`write`・`reply`・`listen`・`materials`）、盤の版管理とキー単位の衝突判定、会話の記録と待受、資料、住み家（保存・外部変更の取り込み・書き出し）、盤とは別の成果物ファイルの見張り（`app.artifacts`）、壊れない書き込みと書き出し先の決め方（`comp_sdk.files`）、GUI の HTTP サーバーと CSRF 保護、UI キットの差し込み、窓、単一オーナーと相乗り、JSONL ログ、Markdown の盤（`comp_sdk.markdown_board`）と、そのアプリが共通に要る書き出し・外部ファイルの取り込み・専門知識の組み立て（`comp_sdk.markdown_app`）、プレビューと直接編集の面（UI キットの `md-editor`）。
 
 どちらに置くか迷ったら、「2 つ目のアプリも同じ物が要るか」で決める。要るなら SDK に置く。
 
@@ -71,8 +71,11 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | データの URL | Python は `app.data_url(name, rel, version=None)`、JS は `CompClient.dataUrl(name, path, version)`。`name` は `serve_data` に渡した名前 |
 | 盤・会話・資料 | `app.board`・`app.materials`・`app.whiteboard_instance`（`.chat`・`.pulse`）、AI への知らせは `app.notify_agent(文)` |
 | 外のファイルの取り込み | 盤の型に直した文書を `await app.home.merge_outside(doc, by="agent", note="")` に渡す。住み家のファイルは SDK が自分で取り込む。返り値の `message()` は、残した物・当てなかった物・上書きした物を伝える文（無ければ空） |
+| 盤とは別の成果物ファイル | `app.artifacts`。読む直前に `look = app.artifacts.look(path)`、読めたら `accept(look)`（外で変わっていたら真）。自分で書くときは `with app.artifacts.writing(path):` で囲む。気づき方は、呼ばれたときに見る `check(path, read, busy=)` か、見回り続ける `follow(current, read, every=2.0)` のどちらか |
+| ファイルを書く | `comp_sdk.files` の `write_json(path, obj)`・`write_atomic(path, data)`（途中で失敗しても前のファイルが残る）、書き出しは `export_target(path, suffix)`・`write_export(target, data)`・`safe_stem(name, default)`。行き先の指定が無ければ `app.home.write_export(名前, data)`（住み家の `exports/`） |
 | Markdown のアプリ | `comp_sdk.markdown_board`（`whiteboard_kwargs(format=, scratchpad=)` ほか）、`comp_sdk.markdown_app` の `MarkdownFiles(app, max_bytes=, encode=None, decode=None)`（`.export(path="")`・`.sync(source_path)`）・`expertise_kwargs(package, name=, system=, ops_notes=)`・`op_json(op)` |
-| Markdown の画面 | `comp_app.json` の `ui.kit` に `md-editor` を足すと使える。`CompMdEditor.create({...})` の `render` と `highlight` を `CompScribe.mount` に渡す。DOM の組み立ては `CompDom.el` |
+| Markdown の画面 | `comp_app.json` の `ui.kit` に `md-editor` を足すと使える。`CompMdEditor.create({...})` の `render` と `highlight` を `CompScribe.mount` に渡す |
+| 頁の小物 | `CompDom.el`（要素を組み立てる）・`CompDom.esc`（HTML に埋め込む）・`CompDom.toast`（少しの間だけ出る知らせ。残す知らせは `CompScribe.say`） |
 | 画面 | `CompScribe.mount`・`write`・`busy`・`select`・`say`・`refresh`、`CompClient.callTool`・`dialog`・`window` |
 
 `App` を受け取らない下位のモジュールには、`app.environ` の値や `app.data_url` を引数で渡す。`on_first_use` の中から自分の MCP ツールを呼ぶ必要は無い（中の処理を直接呼ぶ）。
@@ -84,7 +87,12 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | 自由制作 | 新規作成、大幅な作り直し | AI が成果物のファイル（`.pptx`・`.xlsx`・`.md` 等）を直接作る → `sync` かファイル監視で盤へ反映 → 描画と品質検査 |
 | 安全差分 | 既存の物、人が手直しした後の物 | 盤の op（`write`）か固有ツールの操作で、変える所だけを変える。人が変えた所は守る |
 
-盤の文書そのものが成果物のアプリ（Markdown・図）は、住み家のファイルを書き換えれば SDK の監視で反映される。盤とは別のファイルが成果物のアプリ（PPTX・Excel）は、そのファイルを取り込む口をアプリが持つ。
+盤の文書そのものが成果物のアプリ（Markdown・図）は、住み家のファイルを書き換えれば SDK の監視で反映される。盤とは別のファイルが成果物のアプリ（PPTX・Excel）は、そのファイルを取り込む口をアプリが持つ。外で変わったことに気づく仕組みは自分で作らず、`app.artifacts` を使う。
+
+- 自分の書き込みは外の変更に数えない。まだ読んでいない外の変更は、自分が書いた後も「変わった」まま残る。
+- 使用中や書きかけで読めないファイルは、次の回にもう一度読む。読めないままなら、`follow` は間隔を広げていく。
+- 見るのは更新時刻と大きさで、初めて見たファイルは今の形を受け入れる。アプリが止まっていた間の変更には気づかないので、AI は書き終えたら `sync` を呼ぶ。
+- 成果物を丸ごと入れ替える操作は、前の版の写しを残し、その場所を返す（R02）。
 
 ### 外で書かれたファイルの取り込み
 
@@ -183,8 +191,8 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | 番号 | ルール | 見るところ |
 |---|---|---|
 | **R01** | Dual-Lane の両方を持つ | 成果物のファイルを AI が外で作り直したとき、操作なしか `sync` 1 回で盤と画面に出るか。SKILL.md に両方の使い分けがあるか |
-| **R02** | 人が変えた所を AI の操作で消さない | 固有ツールが `base_revision` か保護の判定を通るか。`on_conflict="drop"` で落とした変更を返り値で伝えているか。`diff` が変わった物ごとの op を返すか（§1「外で書かれたファイルの取り込み」） |
-| **R03** | 書き方が違っても、同じ役目の仕組みを 2 つのアプリに置かない | D05 は同じ行の並びしか見つけない。初期文書の作成・外部ファイルの取り込み・書き出しのような役目が重なっていないか |
+| **R02** | 人が変えた所を AI の操作で消さない | 固有ツールが `base_revision` か保護の判定を通るか。`on_conflict="drop"` で落とした変更を返り値で伝えているか。`diff` が変わった物ごとの op を返すか（§1「外で書かれたファイルの取り込み」）。時間のかかる処理の後に、始めたときの古い盤で人の編集を上書きしないか。成果物のファイルを丸ごと入れ替えるとき、前の版が残るか |
+| **R03** | 書き方が違っても、同じ役目の仕組みを 2 つのアプリに置かない | D05 は同じ行の並びしか見つけない。初期文書の作成・外部ファイルの取り込みと見張り・書き出し・ファイルへの保存・画面の知らせのような役目が重なっていないか。SDK の口は §1 の表にある |
 | **R04** | 画面から先に作る | 利用者が触る口が動く骨格 → 正常系 → 異常系 → 品質の順になっているか。中身が無い口は「未実装」と答えるか |
 
 ## 4. 新しい `comp-<name>` を作る手順
@@ -212,7 +220,7 @@ comp-<name>/
   - 画面: `comp_app.json` の `ui.kit` に `md-editor`、頁で `CompMdEditor.create`
 - [ ] `.mcp.json` と README の構成図に足す
 - [ ] `tests/` に、stdio で起動して AI と GUI の両方から盤を変える E2E テストを足す
-- [ ] `install.bat` を流す
+- [ ] `install.bat` を流す。最後の手順 [8/8] だけが失敗したら、環境はできていて、残りは違反の修正である
 - [ ] `scripts\check_architecture.py --only comp-<name>` を違反 0 にする。検査側への登録は要らない（`comp-*` は自動で見つかる）
 - [ ] `pytest` を全件通す
 - [ ] 実際に窓を開き、最初の使い方を AI と人の両方から通す

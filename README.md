@@ -18,7 +18,7 @@ venv\Scripts\python.exe scripts\check_architecture.py
 
 ```text
 HarnessAsApp/
-├── install.bat          # 環境構築（venv 作成・comp-sdk と全 comp-* アプリの editable install・自己検査）
+├── install.bat          # 環境構築（venv 作成・comp-sdk と全 comp-* アプリの editable install・自己検査・静的なルール検査）
 ├── .mcp.json            # Claude Code 用 MCP 接続設定
 ├── docs/architecture.md # アーキテクチャと、全コンパニオンが守るルール
 ├── scripts/             # 稼働中プロセス検査・環境自己検査（install.bat 用）・アーキテクチャ検査
@@ -37,7 +37,7 @@ HarnessAsApp/
 install.bat
 ```
 
-`install.bat` だけで仮想環境 `venv\` の作成、`comp-sdk` およびリポジトリ直下のすべての `comp-*` アプリのインストール、環境の自己検査まで完了します（手で `pip` を叩かないでください）。
+`install.bat` だけで仮想環境 `venv\` の作成、`comp-sdk` およびリポジトリ直下のすべての `comp-*` アプリのインストール、環境の自己検査と、アーキテクチャの静的な検査まで完了します（手で `pip` を叩かないでください）。
 
 ## MCP ホストへの接続方法
 

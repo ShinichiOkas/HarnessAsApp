@@ -5,10 +5,10 @@ set "TARGET_COMP=%~1"
 echo === HarnessAsApp install ===
 
 if defined TARGET_COMP (
-    echo [1/7] Checking whether %TARGET_COMP% from this venv is running...
+    echo [1/8] Checking whether %TARGET_COMP% from this venv is running...
     python scripts\check_running.py --venv-dir "%~dp0venv" --target "%TARGET_COMP%"
 ) else (
-    echo [1/7] Checking whether any companion from this venv is running...
+    echo [1/8] Checking whether any companion from this venv is running...
     python scripts\check_running.py --venv-dir "%~dp0venv"
 )
 if errorlevel 2 goto running_check_warn
@@ -30,7 +30,7 @@ echo.
 
 :running_check_done
 
-echo [2/7] Cleaning up stale pip artifacts...
+echo [2/8] Cleaning up stale pip artifacts...
 for %%F in ("venv\Scripts\*.deleteme") do (
     echo   Removing leftover executable: %%~nxF
     del /q "%%F"
@@ -41,7 +41,7 @@ for /d %%D in ("venv\Lib\site-packages\~*") do (
     if exist "%%D" echo   [WARN] Could not remove %%~nxD ^(in use?^) -- ignoring
 )
 
-echo [3/7] Updating submodules ^(if any^)...
+echo [3/8] Updating submodules ^(if any^)...
 git rev-parse --git-dir >nul 2>&1
 if errorlevel 1 (
     echo   [WARN] Not a git checkout or git unavailable; skipping submodule update.
@@ -53,11 +53,11 @@ if errorlevel 1 (
 )
 
 if not exist "venv\Scripts\python.exe" (
-    echo [4/7] Creating virtual environment ^(venv^)...
+    echo [4/8] Creating virtual environment ^(venv^)...
     python -m venv venv
     if errorlevel 1 goto venv_failed
 ) else (
-    echo [4/7] Using existing virtual environment ^(venv^)
+    echo [4/8] Using existing virtual environment ^(venv^)
 )
 goto venv_ok
 
@@ -77,10 +77,10 @@ if errorlevel 1 (
 )
 
 if defined TARGET_COMP (
-    echo [5/7] Single-companion mode ^(%TARGET_COMP%^): skipping core reinstall...
+    echo [5/8] Single-companion mode ^(%TARGET_COMP%^): skipping core reinstall...
     goto core_ok
 )
-echo [5/7] Installing workspace dev tools and comp-sdk...
+echo [5/8] Installing workspace dev tools and comp-sdk...
 venv\Scripts\python.exe -m pip install --upgrade pip -q
 if errorlevel 1 (
     echo   [WARN] Could not upgrade pip; continuing with current pip.
@@ -113,7 +113,7 @@ exit /b 1
 :core_ok
 
 if defined TARGET_COMP (
-    echo [6/7] Installing companion app %TARGET_COMP%...
+    echo [6/8] Installing companion app %TARGET_COMP%...
     if not exist "%TARGET_COMP%\pyproject.toml" (
         echo   [ERROR] %TARGET_COMP%\pyproject.toml not found.
         exit /b 1
@@ -124,7 +124,7 @@ if defined TARGET_COMP (
         exit /b 1
     )
 ) else (
-    echo [6/7] Installing companion app folders ^(comp-^*^)...
+    echo [6/8] Installing companion app folders ^(comp-^*^)...
     for /d %%C in ("comp-*") do (
         if /i not "%%~nxC"=="comp-sdk" (
             if exist "%%C\pyproject.toml" (
@@ -140,11 +140,24 @@ if defined TARGET_COMP (
     )
 )
 
-echo [7/7] Verifying environment integrity...
+echo [7/8] Verifying environment integrity...
 venv\Scripts\python.exe scripts\verify_env.py
 if errorlevel 1 (
     echo.
     echo   [ERROR] Environment self-check failed ^(see above^).
+    exit /b 1
+)
+
+echo [8/8] Checking the architecture rules (static)...
+if defined TARGET_COMP (
+    venv\Scripts\python.exe scripts\check_architecture.py --static --only "%TARGET_COMP%"
+) else (
+    venv\Scripts\python.exe scripts\check_architecture.py --static
+)
+if errorlevel 1 (
+    echo.
+    echo   [ERROR] Architecture rules are violated ^(see above^). The environment itself is ready.
+    echo   [ERROR] Fix the implementation, not the rules: docs\architecture.md
     exit /b 1
 )
 
