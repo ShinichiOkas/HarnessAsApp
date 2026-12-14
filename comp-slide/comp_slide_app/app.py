@@ -17,8 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from comp_sdk import App, ToolRefused
-from comp_sdk._types import no_doc_message
+from comp_sdk import App, ToolRefused, no_doc_message
 
 from . import store as S
 from .expertise import EXPERTISE
@@ -39,6 +38,30 @@ def _require_doc(app: App) -> Any:
     if snap is None:
         raise ToolRefused(no_doc_message("comp_slide"))
     return snap
+
+
+def _setting(app: App, name: str) -> str:
+    """アプリ固有の設定（`COMP_SLIDE_*`）。無ければ空文字。"""
+    return str(app.environ.get(name) or "").strip()
+
+
+def _renderer(app: App, renderer: str) -> str:
+    """`auto` のとき、設定かヘッドレス起動に従って Pillow に決める。"""
+    mode = str(renderer or "auto").strip().lower()
+    if mode == "auto" and (_setting(app, "COMP_SLIDE_RENDERER").lower() == "pillow" or app.ui_mode == "headless"):
+        return "pillow"
+    return mode
+
+
+def _backend(app: App, name: str, backend: str = "auto") -> str:
+    """`auto` のとき、設定 `name` が `mock` なら模擬のバックエンドに決める。"""
+    mode = str(backend or "auto").strip().lower()
+    return "mock" if mode == "auto" and _setting(app, name).lower() == "mock" else mode
+
+
+def _icons_dir(app: App) -> Path | None:
+    raw = _setting(app, "COMP_SLIDE_ICONS_DIR")
+    return Path(raw) if raw else None
 
 
 def _pick_blank_layout(layouts: list[Any]) -> str:
@@ -82,7 +105,8 @@ async def _commit_deck_summary(
         app.data_dir,
         snap.doc_id,
         render=render,
-        renderer=renderer,
+        renderer=_renderer(app, renderer),
+        preview_url=lambda rel, version: app.data_url("previews", rel, version=version),
     )
     ops: list[dict[str, Any]] = [{"action": "set", "key": "deck_summary", "value": summary}]
     if extra_ops:
@@ -139,6 +163,7 @@ async def _build_from_storyboard_impl(
             pptx_path,
             ops,
             images_dir=images_dir if images_dir.is_dir() else None,
+            icons_dir=_icons_dir(app),
             dry_run=False,
         )
     except OperationError as exc:
@@ -177,25 +202,6 @@ async def _build_from_storyboard_impl(
     }
 
 
-async def _open_first_deck(app: App) -> None:
-    home = app.home
-    if home is None:
-        return
-    try:
-        docs = await home.list_docs()
-        if home.home.kind == "workspace" and isinstance(docs, list) and len(docs) > 0:
-            return
-    except Exception:  # noqa: BLE001
-        pass
-    r = await home.new_doc(FIRST_DECK, by="human")
-    if getattr(r, "ok", True) is False:
-        r = await home.open_doc(FIRST_DECK, by="human")
-    if getattr(r, "ok", True) is False:
-        app.logger.warning("cannot open the first deck: %s", getattr(r, "message", r))
-    else:
-        app.logger.info("opened the deck %r", FIRST_DECK)
-
-
 def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None) -> App:
     """comp-slide の `App` インスタンスを構築する。"""
     base = Path(root) if root is not None else ROOT
@@ -208,6 +214,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         format=S.FORMAT_NAME,
         suffix=S.SUFFIX,
         scratchpad=S.SCRATCHPAD,
+        first_doc=FIRST_DECK,
         empty=S.empty,
         apply=S.apply,
         touches=S.touches,
@@ -273,8 +280,11 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         S.decks_dir(app.data_dir).mkdir(parents=True, exist_ok=True)
         S.previews_dir(app.data_dir).mkdir(parents=True, exist_ok=True)
         (app.data_dir / "media").mkdir(parents=True, exist_ok=True)
-        if app.board.snapshot() is None:
-            await _open_first_deck(app)
+        if _setting(app, "COMP_SLIDE_WATCH").lower() not in ("0", "false", "off"):
+            watch_task.append(asyncio.create_task(_watch_pptx_loop()))
+
+    @app.on_first_use
+    async def _on_first_use() -> None:
         snap = app.board.snapshot()
         if snap is not None:
             try:
@@ -282,8 +292,6 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 _record_pptx_sig(snap.doc_id, S.pptx_path_for(app.data_dir, snap.doc_id))
             except Exception:  # noqa: BLE001
                 app.logger.exception("initial deck summary sync failed")
-        if os.environ.get("COMP_SLIDE_WATCH", "1").strip().lower() not in ("0", "false", "off"):
-            watch_task.append(asyncio.create_task(_watch_pptx_loop()))
 
     # ------------------------------------------------------------------
     # 固有 MCP ツール 1: comp_slide_deck
@@ -375,6 +383,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                     pptx_path,
                     operations,
                     images_dir=images_dir if images_dir.is_dir() else None,
+                    icons_dir=_icons_dir(app),
                     dry_run=bool(dry_run),
                 )
             except OperationError as exc:
@@ -496,7 +505,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 pptx_path,
                 pdir,
                 slide_numbers=slide_numbers,
-                renderer=renderer,
+                renderer=_renderer(app, renderer),
                 width=int(width or 1280),
                 height=int(height or 720),
             )
@@ -519,7 +528,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 images_out.append(
                     {
                         **img,
-                        "preview_url": f"/_sdk/data/previews/{safe_id}/{fname}?v={stamp}",
+                        "preview_url": app.data_url("previews", f"{safe_id}/{fname}", version=stamp),
                     }
                 )
             return {
@@ -653,7 +662,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                     pitch=int(pitch) if pitch is not None else None,
                     slide_numbers=slide_numbers,
                     force=bool(force),
-                    backend=str(backend or "auto"),
+                    backend=_backend(app, "COMP_SLIDE_TTS_BACKEND", backend),
                 )
             except (RuntimeError, ValueError, OSError) as exc:
                 raise ToolRefused(str(exc)) from None
@@ -672,7 +681,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                                 or (Path(item["audio_path"]).name if item.get("audio_path") else "")
                             ).strip()
                             if fname and not item.get("audio_url"):
-                                item["audio_url"] = f"/_sdk/data/media/{safe_id}/tts/{fname}?v={stamp}"
+                                item["audio_url"] = app.data_url("media", f"{safe_id}/tts/{fname}", version=stamp)
             return res
 
         if act == "video":
@@ -688,7 +697,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                     snap.doc_id,
                     output_path=out_p,
                     height=int(height or 720),
-                    backend=str(backend or "auto"),
+                    backend=_backend(app, "COMP_SLIDE_VIDEO_BACKEND", backend),
                 )
             except (RuntimeError, ValueError, OSError) as exc:
                 raise ToolRefused(str(exc)) from None
@@ -700,7 +709,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                     or (Path(res["video_path"]).name if res.get("video_path") else "")
                 ).strip()
                 if fname and not res.get("video_url"):
-                    res["video_url"] = f"/_sdk/data/media/{safe_id}/video/{fname}?v={stamp}"
+                    res["video_url"] = app.data_url("media", f"{safe_id}/video/{fname}", version=stamp)
             return res
 
         if act == "verify":
@@ -757,7 +766,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         """現在の PPTX を関連付けられた PowerPoint で開く（headless 時は安全にスキップ）。"""
         snap = _require_doc(app)
         pptx_path = await asyncio.to_thread(_ensure_pptx_sync, app, snap.doc_id)
-        if getattr(app, "_ui_mode", "auto") == "headless" or not hasattr(os, "startfile"):
+        if app.ui_mode == "headless" or not hasattr(os, "startfile"):
             return {
                 "ok": True,
                 "opened": False,
@@ -930,6 +939,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 pitch=int(pitch),
                 slide_numbers=nums,
                 force=bool(force),
+                backend=_backend(app, "COMP_SLIDE_TTS_BACKEND"),
             )
         except (RuntimeError, ValueError, OSError) as exc:
             raise ToolRefused(str(exc)) from None
@@ -989,7 +999,14 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             ]
             if needs:
                 try:
-                    await synthesize_deck(pptx_path, app.data_dir, snap.doc_id, slide_numbers=needs, force=False)
+                    await synthesize_deck(
+                        pptx_path,
+                        app.data_dir,
+                        snap.doc_id,
+                        slide_numbers=needs,
+                        force=False,
+                        backend=_backend(app, "COMP_SLIDE_TTS_BACKEND"),
+                    )
                 except (RuntimeError, ValueError, OSError) as exc:
                     raise ToolRefused(f"動画作成前の音声合成に失敗しました: {exc}") from None
         raw_out = str(output_path or "").strip().strip('"')
@@ -1001,6 +1018,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 app.data_dir,
                 snap.doc_id,
                 output_path=out_p,
+                backend=_backend(app, "COMP_SLIDE_VIDEO_BACKEND"),
             )
         except (RuntimeError, ValueError, OSError) as exc:
             raise ToolRefused(str(exc)) from None

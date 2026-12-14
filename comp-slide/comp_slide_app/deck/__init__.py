@@ -113,6 +113,7 @@ def apply_deck_operations(
     operations: list[dict[str, Any]],
     *,
     images_dir: Path | None = None,
+    icons_dir: Path | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """PPTX に対して操作列を検証・適用し、`dry_run=False` なら安全に保存する。"""
@@ -132,6 +133,7 @@ def apply_deck_operations(
         prs,
         operations,
         images_dir=Path(images_dir) if images_dir is not None else None,
+        icons_dir=icons_dir,
         dry_run=dry_run,
     )
 

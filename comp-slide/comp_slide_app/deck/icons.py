@@ -4,7 +4,6 @@ from __future__ import annotations
 import difflib
 import io
 import logging
-import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -94,15 +93,7 @@ _HEX_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
 _ATTR_COLOR_RE = re.compile(r'\b(stroke|fill)="(?!none\b)([^"]+)"', re.IGNORECASE)
 
 
-def _user_icons_dir() -> Path | None:
-    raw = os.environ.get("COMP_SLIDE_ICONS_DIR", "").strip()
-    if not raw:
-        return None
-    p = Path(raw)
-    return p if p.is_dir() else None
-
-
-def _load_entries() -> dict[str, IconEntry]:
+def _load_entries(udir: Path | None = None) -> dict[str, IconEntry]:
     entries: dict[str, IconEntry] = {}
     for name, (cat, body) in _BUILTIN_SVGS.items():
         entries[name] = IconEntry(
@@ -110,8 +101,7 @@ def _load_entries() -> dict[str, IconEntry]:
             category=cat,
             svg_content=f"{_SVG_HEADER}{body}{_SVG_FOOTER}",
         )
-    udir = _user_icons_dir()
-    if udir is not None:
+    if udir is not None and udir.is_dir():
         svg_dirs = [udir, udir / "svg"]
         for sdir in svg_dirs:
             if not sdir.is_dir():
@@ -127,20 +117,20 @@ def _load_entries() -> dict[str, IconEntry]:
     return entries
 
 
-def list_icons() -> list[dict]:
-    """利用可能なアイコン一覧を返す。"""
+def list_icons(icons_dir: Path | None = None) -> list[dict]:
+    """利用可能なアイコン一覧を返す。`icons_dir` は利用者が足した SVG の置き場。"""
     return [
         {"name": e.name, "category": e.category, "source": "user" if e.svg_path else "builtin"}
-        for e in sorted(_load_entries().values(), key=lambda x: (x.category, x.name))
+        for e in sorted(_load_entries(icons_dir).values(), key=lambda x: (x.category, x.name))
     ]
 
 
-def resolve_icon_name(name: str) -> IconEntry:
+def resolve_icon_name(name: str, icons_dir: Path | None = None) -> IconEntry:
     """アイコン名から `IconEntry` を解決する。見つからなければ候補付きで `IconNotFound`。"""
     if not isinstance(name, str) or not name.strip():
         raise IconNotFound("アイコン名が空です")
     key = name.strip()
-    entries = _load_entries()
+    entries = _load_entries(icons_dir)
     if key in entries:
         return entries[key]
     lower_map = {k.lower(): v for k, v in entries.items()}

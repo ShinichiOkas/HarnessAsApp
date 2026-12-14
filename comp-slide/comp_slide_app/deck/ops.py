@@ -1058,6 +1058,7 @@ class OpContext:
 
     prs: Any
     images_dir: Path | None = None
+    icons_dir: Path | None = None                       # 利用者が足したアイコン（SVG）の置き場
     cowork_dir: Path | None = None
     refs: dict[str, int] = field(default_factory=dict)  # add_slide の ref → slide_id
     shape_refs: dict[str, tuple[int, int]] = field(default_factory=dict)  # 図形を作る操作の ref → (slide_id, shape_id)
@@ -2107,7 +2108,7 @@ assert set(_HANDLERS) == set(ACTIONS)
 def apply_to_presentation(prs, operations: list[dict], *, images_dir: Path | None = None,
                           cowork_dir: Path | None = None, dry_run: bool = False,
                           svg_renderer: Callable[[bytes, Path], bytes] | None = None,
-                          tmp_dir: Path | None = None) -> OpContext:
+                          tmp_dir: Path | None = None, icons_dir: Path | None = None) -> OpContext:
     """全操作を**メモリ上の** `prs` に順に当てる。不正があれば `OperationError`（`prs` は捨てること）。
 
     `svg_renderer(svg_bytes, tmp_dir) -> png_bytes` は `add_svg`／PNG の無い `add_icon` の PNG 代替を作る（COM。サービスが渡す）。
@@ -2123,7 +2124,7 @@ def apply_to_presentation(prs, operations: list[dict], *, images_dir: Path | Non
             raise OperationError(f"{first.reason}（ほかの不正: {extra}）", first.index)
         raise first
     operations = resolve_slide_numbers(prs, operations)   # B18: slide_no → slide_id（当てる前の並びで）
-    ctx = OpContext(prs=prs, images_dir=images_dir, cowork_dir=cowork_dir, dry_run=dry_run,
+    ctx = OpContext(prs=prs, images_dir=images_dir, icons_dir=icons_dir, cowork_dir=cowork_dir, dry_run=dry_run,
                     svg_renderer=svg_renderer, tmp_dir=tmp_dir, operations=operations,
                     numbers_before={s.slide_id: n for n, s in enumerate(prs.slides, start=1)})
     sections_before = _read_sections(prs)

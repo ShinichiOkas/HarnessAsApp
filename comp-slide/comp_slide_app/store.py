@@ -13,11 +13,12 @@ import copy
 import re
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from comp_sdk._types import REPLACE_ACTION, WILDCARD_KEY, Doc, Op, OpFailure
+from comp_sdk import REPLACE_ACTION, WILDCARD_KEY, Doc, Op, OpFailure
 
 FORMAT_NAME = "comp-slide/1"
 SUFFIX = ".json"
@@ -566,8 +567,12 @@ def sync_deck_summary(
     *,
     render: bool = False,
     renderer: str = "auto",
+    preview_url: Callable[[str, str], str],
 ) -> dict[str, Any]:
-    """`.pptx` を検査・必要に応じ PNG レンダリングし、`doc['deck_summary']` を最新化して返す。"""
+    """`.pptx` を検査・必要に応じ PNG レンダリングし、`doc['deck_summary']` を最新化して返す。
+
+    `preview_url(previews からの相対パス, 版)` は GUI が画像を読む URL を返す。
+    """
     from .deck import create_blank_pptx, inspect_deck
     from .preview import render_deck_previews
 
@@ -608,7 +613,7 @@ def sync_deck_summary(
         fpath = pdir / fname
         entry = copy.deepcopy(sl)
         entry["no"] = no
-        entry["preview_url"] = f"/_sdk/data/previews/{safe_id}/{fname}?v={stamp}" if fpath.is_file() else ""
+        entry["preview_url"] = preview_url(f"{safe_id}/{fname}", stamp) if fpath.is_file() else ""
         entry["preview_path"] = str(fpath) if fpath.is_file() else ""
         slides_out.append(entry)
 

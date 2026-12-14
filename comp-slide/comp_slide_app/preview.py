@@ -99,11 +99,6 @@ def _choose_renderer(renderer: str) -> str:
     mode = (renderer or "auto").strip().lower()
     if mode in ("com", "pillow"):
         return mode
-    env_renderer = os.environ.get("COMP_SLIDE_RENDERER", "").strip().lower()
-    if env_renderer == "pillow":
-        return "pillow"
-    if os.environ.get("COMP_APP_UI", "").strip().lower() == "headless":
-        return "pillow"
     if sys.platform != "win32":
         return "pillow"
     return "com"
@@ -620,7 +615,7 @@ def render_deck_previews(
     """PPTX の各スライドを PNG 画像へレンダリングする。
 
     `renderer == "auto"` のとき、Windows デスクトップ環境では PowerPoint COM を試し、
-    失敗・不在またはヘッドレス環境では自動的に Pure-Python Pillow レンダラーへフォールバックする。
+    失敗・不在なら自動的に Pure-Python Pillow レンダラーへフォールバックする。
     """
     p = Path(pptx_path)
     if not p.is_file():

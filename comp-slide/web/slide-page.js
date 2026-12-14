@@ -149,7 +149,7 @@
     if (!audioUrl && audioFname) {
       var sid = safeDocId();
       if (sid) {
-        audioUrl = '/_sdk/data/media/' + encodeURIComponent(sid) + '/tts/' + encodeURIComponent(audioFname) + '?v=' + (S.mediaStamp || 1);
+        audioUrl = CC.dataUrl('media', sid + '/tts/' + audioFname, S.mediaStamp || 1);
       }
     }
     var stale = src.stale === true || src.status === 'stale';
@@ -204,7 +204,7 @@
     if (!vurl && vid.exists && fname) {
       var sid = safeDocId();
       if (sid) {
-        vurl = '/_sdk/data/media/' + encodeURIComponent(sid) + '/video/' + encodeURIComponent(fname) + '?v=' + (S.mediaStamp || 1);
+        vurl = CC.dataUrl('media', sid + '/video/' + fname, S.mediaStamp || 1);
       }
     }
     var exists = !!(vid.exists || vurl || vid.video_path);

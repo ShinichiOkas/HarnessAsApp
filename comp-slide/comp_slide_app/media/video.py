@@ -68,9 +68,8 @@ def load_video_meta(video_dir: Path) -> dict[str, Any] | None:
 
 
 def _resolve_backend(backend: str) -> str:
-    env_val = os.environ.get("COMP_SLIDE_VIDEO_BACKEND", "").strip().lower()
     mode = (backend or "auto").strip().lower()
-    if mode == "mock" or (mode == "auto" and env_val == "mock"):
+    if mode == "mock":
         return "mock"
     if mode in ("auto", "com"):
         if sys.platform != "win32":

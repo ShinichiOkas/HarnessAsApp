@@ -467,7 +467,7 @@ def _frame_and_fit(ctx, box: dict, aspect: float, *, default_w: float | None, sq
 def _op_add_icon(ctx, op: dict) -> None:
     slide = ctx.find_slide(op["slide"])
     try:
-        entry = icons.resolve_icon_name(op["icon"])
+        entry = icons.resolve_icon_name(op["icon"], ctx.icons_dir)
     except icons.IconError as exc:
         raise OperationError(str(exc)) from exc
     rgb = resolve_rgb(slide, op.get("color", "accent1"))

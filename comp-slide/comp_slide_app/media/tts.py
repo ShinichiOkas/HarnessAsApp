@@ -245,9 +245,8 @@ async def list_voices(locale: str = "ja") -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 def _resolve_backend(backend: str) -> str:
-    env_val = os.environ.get("COMP_SLIDE_TTS_BACKEND", "").strip().lower()
     mode = (backend or "auto").strip().lower()
-    if mode == "mock" or (mode == "auto" and env_val == "mock"):
+    if mode == "mock":
         return "mock"
     if mode in ("auto", "edge"):
         return "edge"
