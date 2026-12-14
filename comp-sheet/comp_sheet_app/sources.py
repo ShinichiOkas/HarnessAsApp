@@ -1,6 +1,6 @@
 """今の表のほかの表を読む（同じブックの別シート・パスで渡した別のブック）。読むだけで、どのブックも書き換えない。
 
-- 別のブックのパスは、人が窓の会話に書いた物はそのまま読み、AI が名指した物は土台の仲立ちで中身を受け取る
+- 別のブックは、道具の引数で渡されたフルパスをそのまま読む。表の中の文字をパスとして読むことはない
 - `overview`: ブックのシートの一覧と見出し（専門家の入力に載せる）
 - `read_view`: 専門家の道具 `comp_sheet_table(action="read")` の返り（TSV を上限まで・続きは start_row）
 - `attach`: op `lookup` に相手の表を読んで付ける（`table_lookup` はファイルに触れない）
@@ -10,22 +10,18 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import uuid
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from . import table_lookup, xlsx_read
 
-log = logging.getLogger("comp_sheet.sources")
+log = logging.getLogger(__name__)
 
 SHEETS_MAX = 20  # 専門家の入力に載せるシートの数
 HEADS_MAX = 40  # 1 シートで載せる見出しの数
 VIEW_BUDGET = 3300  # read_view の返りの上限（字。専門家の道具の返りの上限より小さく）
 BOOK_SUFFIXES = (".xlsx", ".xlsm")
-RELAY_TIMEOUT = 30.0
 
 
 class SourceError(Exception):
@@ -37,81 +33,20 @@ def clean_path(path: str) -> str:
     return str(path or "").strip().strip("\"'「」`").strip()
 
 
-def _fold(text: str) -> str:
-    return text.replace("\\", "/").casefold()
-
-
-def human_wrote(s: Any, path: str) -> bool:
-    """このパスを人が窓の会話に書いたか。AI の発言・専門家の返事・表の中の文字は数えない。"""
-    app = getattr(s, "app", None)
-    wb = (
-        getattr(app, "whiteboard_instance", None)
-        or getattr(app, "_wb", None)
-        or getattr(app, "_whiteboard", None)
-    )
-    chat = getattr(wb, "chat", None)
-    if chat is None:
-        return False
-    try:
-        lines = list(chat.lines_since(0))
-    except Exception:  # noqa: BLE001
-        log.warning("sources: degraded: the conversation cannot be read; paths are not opened directly", exc_info=True)
-        return False
-    want = _fold(path)
-    return any(ln.speaker == "human" and want in _fold(ln.text) for ln in lines)
-
-
-def _relay(s: Any, path: str) -> bytes | None:
-    """AI が道具の引数で名指したパスなら、土台の仲立ちで中身を受け取る（アプリはパスを読まない）。できなければ None。"""
-    loop = getattr(s, "loop", None)
-    files = getattr(getattr(s, "app", None), "files", None)
-    if loop is None or files is None or not loop.is_running():
-        return None
-    try:
-        return asyncio.run_coroutine_threadsafe(files.relay(path), loop).result(timeout=RELAY_TIMEOUT)["data"]
-    except Exception as e:  # noqa: BLE001
-        log.warning("sources: the host did not relay %s: %r", path, e)
-        return None
-
-
-@contextmanager
-def _opened(s: Any, book: str, path: str) -> Iterator[tuple[Path, str]]:
-    """(読む場所, 人に見せるファイル名)。path が空なら今のブック。どちらでも開くのは読むためだけ。
-
-    別のブックは、人が窓の会話に書いたパスはアプリが読み、AI が名指したパスは土台の仲立ちで受け取る。
-    ほかの出どころ（表の中の文字など）のパスは読まない。
-    """
+def _locate(book: str, path: str) -> tuple[Path, str]:
+    """(読む場所, 人に見せるファイル名)。path が空なら今のブック。どちらでも開くのは読むためだけ。"""
     if not path:
         if not book:
             raise SourceError("ブックがまだ開かれていません")
-        yield Path(book), Path(book).name
-        return
+        return Path(book), Path(book).name
     p = Path(path)
     if not p.is_absolute():
-        raise SourceError(f"「{path}」の場所が分かりません。ドライブ名から始まるフルパスを会話の欄に貼ってください")
+        raise SourceError(f"「{path}」の場所が分かりません。ドライブ名から始まるフルパスで指してください")
     if p.suffix.lower() not in BOOK_SUFFIXES:
-        raise SourceError(f"{p.name} は読めません。読めるのは xlsx と xlsm です。Excel で xlsx として保存した物のパスを"
-                          "会話の欄に貼ってください")
-    if human_wrote(s, path):
-        if not p.is_file():
-            raise SourceError(f"ファイルが見つかりません: {p}（フォルダ名とファイル名を確かめて、もう一度貼ってください）")
-        yield p, p.name
-        return
-    data = _relay(s, path)
-    if data is None:
-        raise SourceError(f"{p.name} は開きません。人が会話の欄に書いたパスだけを読みます。"
-                          "窓の会話の欄にそのファイルのフルパスを貼って、もう一度頼んでください")
-    folder = Path(s.app.data_dir) / "sources"
-    folder.mkdir(parents=True, exist_ok=True)
-    tmp = folder / f"{uuid.uuid4().hex}{p.suffix.lower()}"
-    try:
-        tmp.write_bytes(data)
-        yield tmp, p.name
-    finally:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            log.warning("sources: degraded: a temporary copy is left at %s", tmp, exc_info=True)
+        raise SourceError(f"{p.name} は読めません。読めるのは xlsx と xlsm です。Excel で xlsx として保存した物を指してください")
+    if not p.is_file():
+        raise SourceError(f"ファイルが見つかりません: {p}（フォルダ名とファイル名を確かめてください）")
+    return p, p.name
 
 
 def _sheets(p: Path, name: str) -> list[Any]:
@@ -122,7 +57,7 @@ def _sheets(p: Path, name: str) -> list[Any]:
     except Exception as e:  # noqa: BLE001
         log.warning("sources: cannot read %s: %r", p, e)
         raise SourceError(f"{name} は読めません（壊れている・パスワードつき・xlsx の中身でない可能性があります）。"
-                          "Excel で開き直して xlsx で保存した物のパスを会話の欄に貼ってください") from None
+                          "Excel で開き直して xlsx で保存した物を指してください") from None
 
 
 def _pick(book_name: str, infos: list[Any], sheet: str) -> str:
@@ -149,16 +84,16 @@ def _table(p: Path, book_name: str, sheet: str, header_row: Any = None) -> Any:
         raise SourceError(f"{book_name} のシート「{sheet}」は読めません（{type(e).__name__}）") from None
 
 
-def load(s: Any, book: str, path: str = "", sheet: str = "", header_row: Any = None,
+def load(book: str, path: str = "", sheet: str = "", header_row: Any = None,
          current: tuple[str, int] = ("", 0)) -> tuple[str, list[str], Any]:
     """(ブックのファイル名, シート名の一覧, 読んだ表)。今のシートは今の見出しの行で読む。"""
     path = clean_path(path)
-    with _opened(s, book, path) as (p, book_name):
-        infos = _sheets(p, book_name)
-        name = _pick(book_name, infos, sheet)
-        if not path and not header_row and name == current[0]:
-            header_row = current[1]
-        return book_name, [i.name for i in infos], _table(p, book_name, name, header_row)
+    p, book_name = _locate(book, path)
+    infos = _sheets(p, book_name)
+    name = _pick(book_name, infos, sheet)
+    if not path and not header_row and name == current[0]:
+        header_row = current[1]
+    return book_name, [i.name for i in infos], _table(p, book_name, name, header_row)
 
 
 def attach(s: Any, ops: list[Any], book: str, current: tuple[str, int] = ("", 0)) -> list[Any]:
@@ -173,7 +108,7 @@ def attach(s: Any, ops: list[Any], book: str, current: tuple[str, int] = ("", 0)
             path, sheet = str(got.get("path") or ""), str(got.get("sheet") or "")
             if not path and not sheet.strip():
                 raise SourceError("相手の表を sheet（同じブックのシート名）か path（別のブックのフルパス）で指してください")
-            book_name, _names, t = load(s, book, path, sheet, got.get("header_row"), current)
+            book_name, _names, t = load(book, path, sheet, got.get("header_row"), current)
             label = f"{book_name} の「{t.sheet}」" if clean_path(path) else f"シート「{t.sheet}」"
             got.source = {"label": label, "columns": [{"letter": c.letter, "header": c.header} for c in t.columns],
                           "rows": [r.values for r in t.rows]}
@@ -195,7 +130,7 @@ def read_view(s: Any, path: str = "", sheet: str = "", start_row: int = 0) -> di
     try:
         if not path and not sheet.strip():
             sheet = cur[0]
-        book_name, names, t = load(s, str(st.get("book") or ""), path, sheet, None, cur)
+        book_name, names, t = load(str(st.get("book") or ""), path, sheet, None, cur)
     except SourceError as e:
         log.warning("sources: read refused: %s", e)
         return {"ok": False, "reason": str(e)}

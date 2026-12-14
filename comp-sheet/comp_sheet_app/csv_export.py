@@ -16,7 +16,7 @@ from typing import Any
 
 from . import new_book, sources, table_ops
 
-log = logging.getLogger("comp_sheet.csv_export")
+log = logging.getLogger(__name__)
 
 _BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
 NAME_MAX = 80
@@ -40,7 +40,7 @@ def export(s: Any, sheet: str = "", where: Any = None, columns: Any = None) -> d
     st = getattr(s, "state", {}) or {}
     cur = (str(st.get("sheet") or ""), int(st.get("header_row") or 0))
     try:
-        book_name, _names, t = sources.load(s, str(st.get("book") or ""), "", sheet.strip() or cur[0], None, cur)
+        book_name, _names, t = sources.load(str(st.get("book") or ""), "", sheet.strip() or cur[0], None, cur)
         view = {"columns": [{"letter": c.letter, "header": c.header} for c in t.columns],
                 "rows": [{"r": r.r, "c": {k: "" if v is None else str(v) for k, v in r.values.items()}}
                          for r in t.rows if r.r > t.header_row]}

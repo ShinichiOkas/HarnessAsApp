@@ -16,7 +16,7 @@ from typing import Any
 
 from . import table_ops
 
-log = logging.getLogger("comp_sheet.derived_ops")
+log = logging.getLogger(__name__)
 
 _RECORD = "sheet_ops.json"  # ブックのパス → {シート名: {"source": 元のシート, "ops": [...]}}
 _ROW_ORDER = ("sort", "move_rows")

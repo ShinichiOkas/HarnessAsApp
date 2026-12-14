@@ -16,7 +16,7 @@ from typing import Any
 from . import derived_ops, new_book, row_notes, source_guard, table_ops, xlsx_add_sheet, xlsx_read
 from .xlsx_write import BookLocked, is_locked
 
-log = logging.getLogger("comp_sheet.derived_sheets")
+log = logging.getLogger(__name__)
 
 RESULT_NOTE = "結果は値の一覧で、式や書式は付かない。非表示の行や列も出る"
 NOTICE = "元は変えていない。" + RESULT_NOTE  # 前半は source_guard.claim で確かめたときだけ言う

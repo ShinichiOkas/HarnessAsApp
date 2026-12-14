@@ -16,8 +16,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from comp_sdk import ToolRefused
-from comp_sdk._types import CHAT_KINDS
+from comp_sdk import CHAT_KINDS, ToolRefused
 
 from . import board as B
 from . import xlsx_read
@@ -28,11 +27,7 @@ PUSH_WAIT_S = 10.0
 
 def whiteboard_of(app: Any) -> Any:
     """`App` から `Whiteboard` インスタンスを取り出す。"""
-    return (
-        getattr(app, "whiteboard_instance", None)
-        or getattr(app, "_wb", None)
-        or getattr(app, "_whiteboard", None)
-    )
+    return getattr(app, "whiteboard_instance", None)
 
 
 def pulse_bump(s: Any) -> None:

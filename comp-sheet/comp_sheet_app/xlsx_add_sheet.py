@@ -33,7 +33,7 @@ from openpyxl import load_workbook
 from . import xlsx_read
 from . import xlsx_write as W
 
-log = logging.getLogger("comp_sheet.xlsx_add_sheet")
+log = logging.getLogger(__name__)
 
 NAME_MAX = 31
 _BAD_NAME_CHARS = "[]:*?/\\"

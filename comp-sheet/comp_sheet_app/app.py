@@ -105,28 +105,6 @@ class Sheet:
         shell_bridge.push(self)
 
 
-async def _open_first_process(app: App) -> None:
-    """初回起動時に住み家へ最初の処理「処理」を作るか開く。"""
-    home = app.home
-    if home is None:
-        app.logger.warning("no home keeper; the first process is not opened")
-        return
-    # ワークスペースに既存文書がある場合は一覧のままにする。スクラッチパッドか空のときだけ自動オープン
-    try:
-        docs = await home.list_docs()
-        if home.home.kind == "workspace" and isinstance(docs, list) and len(docs) > 0:
-            return
-    except Exception:  # noqa: BLE001
-        pass
-    r = await home.new_doc(FIRST_PROCESS, by="human")
-    if getattr(r, "ok", True) is False:
-        r = await home.open_doc(FIRST_PROCESS, by="human")
-    if getattr(r, "ok", True) is False:
-        app.logger.warning("cannot open the first process: %s", getattr(r, "message", r))
-    else:
-        app.logger.info("opened the process %r", FIRST_PROCESS)
-
-
 def _snapshot(s: Sheet) -> dict[str, Any]:
     return {
         "state": s.state,
@@ -205,27 +183,6 @@ def _row_map(s: Sheet) -> dict[int, dict[str, str]]:
 
 def _headers(s: Sheet) -> dict[str, str]:
     return dict(_row_map(s).get(int(s.state["header_row"]), {}))
-
-
-async def _move_added_cols(s: Sheet, snap: Any) -> None:
-    proc = B.process_of(snap.doc)
-    st = s.state
-    if (
-        proc["added_cols"]
-        or proc["added_for"]
-        or [proc["book"], proc["sheet"]] != list(st.get("added_for") or [])
-    ):
-        return
-    s.app.logger.info(
-        "moving added columns (state.json) into the board document: %s",
-        ",".join(st["added_cols"]),
-    )
-    ops = [{"action": "set", "key": k, "value": st[k]} for k in ("added_cols", "added_for")]
-    r = await s.app.board.apply(ops, snap.revision, by="human")
-    if not getattr(r, "ok", False):
-        s.app.logger.warning(
-            "moving added columns to the board refused: %s", getattr(r, "message", "") or r
-        )
 
 
 def guard_bound(s: Sheet) -> None:
@@ -392,18 +349,18 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         format=B.FORMAT_NAME,
         suffix=B.SUFFIX,
         scratchpad=B.SCRATCHPAD,
+        first_doc=FIRST_PROCESS,
         empty=B.empty,
         apply=B.apply,
         touches=B.touches,
         sniff=B.sniff,
         describe=B.describe,
-        render_for_llm=llm_context.render(lambda: getattr(app, "_comp_sheet", None)),
+        render_for_llm=llm_context.render(lambda: s),
         diff=B.diff,
         restore=B.restore,
     )
     app.expertise(**EXPERTISE_KWARGS)
     s = Sheet(app)
-    app._comp_sheet = s  # type: ignore[attr-defined]
 
     @board.board.on_change
     def _on_board(_change: Any) -> None:
@@ -412,23 +369,14 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
 
     @app.on_start
     async def _load() -> None:
+        """前回の控えを読むだけ（文書もブックも作らない）。書き込み待ちは、どの文書が開くより先に戻す。"""
         s.loop = asyncio.get_running_loop()
         await asyncio.to_thread(s.load)
-        if app.board.snapshot() is None:
-            await _open_first_process(app)
-        snap = app.board.snapshot()
-        if snap is not None and not B.process_of(snap.doc)["book"] and s.state.get("book"):
-            app.logger.info("moving the previous process (state.json) into the board document")
-            await asyncio.to_thread(shell_bridge.push, s)
-        elif snap is not None and s.state.get("added_cols"):
-            await _move_added_cols(s, snap)
-        s.synced = None
-        keep_cells = set(s.human_cells)
-        old = (s.state.get("book"), s.state.get("sheet"))
-        s.sync()
-        if (s.state.get("book"), s.state.get("sheet")) == old:
-            s.human_cells = keep_cells
         persist.restore(s)
+
+    @app.on_first_use
+    def _first_use() -> None:
+        s.sync()
         llm_context.schedule_refresh(s)
 
     # MCP 公開 2 ツール（comp_sheet_table・comp_sheet_batch）

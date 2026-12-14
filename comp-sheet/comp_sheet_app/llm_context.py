@@ -160,7 +160,7 @@ def sheet_lines(s: Any, doc: Any) -> list[str]:
         return []
     out = [
         "## このブックのほかのシート（中身は道具 comp_sheet_table の action=\"read\"・sheet で読める。"
-        "別のブックは人が書いたパスを path で指す。突き合わせは comp_sheet_table の action=\"edit\"・op lookup、"
+        "別のブックはフルパスを path で指す。突き合わせは comp_sheet_table の action=\"edit\"・op lookup、"
         "行ごとの一括処理は comp_sheet_batch を使用する）"
     ]
     for x in others:

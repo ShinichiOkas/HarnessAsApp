@@ -19,7 +19,7 @@ from typing import Any
 
 from . import xlsx_add_sheet
 
-log = logging.getLogger("comp_sheet.source_guard")
+log = logging.getLogger(__name__)
 
 _RECORD = "source_edits.json"  # ブックのパス → {シート名: {"pristine": 指紋, "cells": {番地: 前の値}, "copy": 控えの名前}}
 _SHOWN = 10

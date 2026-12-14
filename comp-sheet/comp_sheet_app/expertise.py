@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from comp_sdk._types import ExpertiseSpec
+from comp_sdk import ExpertiseSpec
 
 from . import board as B
 from . import table_ops

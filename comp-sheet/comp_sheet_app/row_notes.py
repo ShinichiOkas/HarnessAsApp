@@ -13,7 +13,7 @@ import re
 import unicodedata
 from typing import Any, Callable
 
-log = logging.getLogger("comp_sheet.row_notes")
+log = logging.getLogger(__name__)
 
 _MARKS = "■□●○◆◇▼▽▶▷★☆※【〔《≪＜"  # 区切り・注記の行の書き出し
 _TOTALS = ("小計", "中計", "合計", "総計", "総合計", "累計", "計")  # 小計の行の欄（字まで同じ）
