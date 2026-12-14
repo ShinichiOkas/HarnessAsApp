@@ -35,12 +35,12 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | 層 | 場所 | 持つもの | 持たないもの |
 |---|---|---|---|
 | 共通基盤 | `comp-sdk/src/comp_sdk/` | 下の「SDK が持つ機構」 | 特定のアプリの知識 |
-| UI キット | `comp-sdk/src/comp_sdk/assets/` | 殻 `CompScribe`（会話・資料・履歴・保存表示）、`CompClient`、色と部品、Markdown・数式 | アプリ固有の描画 |
+| UI キット | `comp-sdk/src/comp_sdk/assets/` | 殻 `CompScribe`（会話・資料・履歴・保存表示）、`CompClient`、色と部品、Markdown・数式、Markdown の盤の面（`md-editor`） | アプリ固有の描画 |
 | アプリ | `comp-<name>/comp_<name>_app/` | 盤の型（`empty`・`apply`・`diff` など）、op の語彙、固有の MCP ツール、専門知識 | サーバー、窓、保存、会話、環境変数の解釈 |
 | アプリの画面 | `comp-<name>/web/` | 盤の中身の描画と操作 | 会話欄、通信、外部 URL |
 | AI への手引き | `comp-<name>/skills/comp-<name>/SKILL.md` | ツールの一覧と作業の手順 | 実装 |
 
-**SDK が持つ機構**: stdio の MCP サーバー、共通 MCP ツール 6 本（`docs`・`read`・`write`・`reply`・`listen`・`materials`）、盤の版管理とキー単位の衝突判定、会話の記録と待受、資料、住み家（保存・外部変更の取り込み・書き出し）、GUI の HTTP サーバーと CSRF 保護、UI キットの差し込み、窓、単一オーナーと相乗り、JSONL ログ、Markdown の盤（`comp_sdk.markdown_board`）。
+**SDK が持つ機構**: stdio の MCP サーバー、共通 MCP ツール 6 本（`docs`・`read`・`write`・`reply`・`listen`・`materials`）、盤の版管理とキー単位の衝突判定、会話の記録と待受、資料、住み家（保存・外部変更の取り込み・書き出し）、GUI の HTTP サーバーと CSRF 保護、UI キットの差し込み、窓、単一オーナーと相乗り、JSONL ログ、Markdown の盤（`comp_sdk.markdown_board`）と、そのアプリが共通に要る書き出し・外部ファイルの取り込み・専門知識の組み立て（`comp_sdk.markdown_app`）、プレビューと直接編集の面（UI キットの `md-editor`）。
 
 どちらに置くか迷ったら、「2 つ目のアプリも同じ物が要るか」で決める。要るなら SDK に置く。
 
@@ -52,7 +52,7 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 4. **窓を開く**: AI が文書を開くか `open_ui` を呼ぶと、本体が窓を子プロセスとして開く。窓の × は隠すだけで、MCP の接続は切れない。
 5. **盤を変える**: 人は `POST /api/tools/<名前>`（CSRF トークン必須）、AI は MCP から、同じツールを呼ぶ。`write` には読んだ時点の `base_revision` を添える。別の人や AI が同じキーを先に変えていれば拒否され、違うキーなら両方が残る。
 6. **人から AI へ**: 会話の発言は待ち行列に入り、AI の `listen` を起こす。アプリの出来事は `app.notify_agent(...)` で同じ列に入る。
-7. **保存する**: 盤の変更は自動で住み家のファイルに書かれる。外部でファイルが変わると SDK が 2 秒ごとの見回りで見つけ、アプリの `diff` で変わった所だけを取り込む。
+7. **保存する**: 盤の変更は自動で住み家のファイルに書かれる。外部でファイルが変わると SDK が 2 秒ごとの見回りで見つけ、アプリの `diff` で変わった所だけを取り込む（下の「外で書かれたファイルの取り込み」）。
 8. **終わる**: ホストが stdin を閉じると、本体は窓を閉じて終了する。
 
 ### アプリが使う公開 API
@@ -70,6 +70,8 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | 置き場 | `app.data_dir`・`app.home`・`app.workspace_dir`・`app.bundled_path(rel)` |
 | データの URL | Python は `app.data_url(name, rel, version=None)`、JS は `CompClient.dataUrl(name, path, version)`。`name` は `serve_data` に渡した名前 |
 | 盤・会話・資料 | `app.board`・`app.materials`・`app.whiteboard_instance`（`.chat`・`.pulse`）、AI への知らせは `app.notify_agent(文)` |
+| Markdown のアプリ | `comp_sdk.markdown_board`（`whiteboard_kwargs(format=, scratchpad=)` ほか）、`comp_sdk.markdown_app` の `MarkdownFiles(app, max_bytes=, encode=None, decode=None)`（`.export(path="")`・`.sync(source_path)`）・`expertise_kwargs(package, name=, system=, ops_notes=)`・`op_json(op)` |
+| Markdown の画面 | `comp_app.json` の `ui.kit` に `md-editor` を足すと使える。`CompMdEditor.create({...})` の `render` と `highlight` を `CompScribe.mount` に渡す。DOM の組み立ては `CompDom.el` |
 | 画面 | `CompScribe.mount`・`write`・`busy`・`select`・`say`・`refresh`、`CompClient.callTool`・`dialog`・`window` |
 
 `App` を受け取らない下位のモジュールには、`app.environ` の値や `app.data_url` を引数で渡す。`on_first_use` の中から自分の MCP ツールを呼ぶ必要は無い（中の処理を直接呼ぶ）。
@@ -82,6 +84,21 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | 安全差分 | 既存の物、人が手直しした後の物 | 盤の op（`write`）か固有ツールの操作で、変える所だけを変える。人が変えた所は守る |
 
 盤の文書そのものが成果物のアプリ（Markdown・図）は、住み家のファイルを書き換えれば SDK の監視で反映される。盤とは別のファイルが成果物のアプリ（PPTX・Excel）は、そのファイルを取り込む口をアプリが持つ。
+
+### 外で書かれたファイルの取り込み
+
+外の書き手は、少し前に読んだ写しをもとに書いていることがある。SDK はファイルの中身から「どの版をもとに書かれたか」を推し量り、その版との差だけを当てる。住み家のファイルにも `MarkdownFiles.sync` にも同じ仕組みが働く。
+
+| 外のファイル | 結果 |
+|---|---|
+| 今の版をもとに変えた・消した | そのまま当たる |
+| 人の変更より前の写しをもとに変えた | 人の変更は残り、外の変更も当たる。同じ所を変えていれば人の版が残る。画面の知らせと会話の両方に出る |
+| 一から書き直した | そのまま当たる。上書きした人の変更と、戻せる版の番号が知らせに出る |
+| 人の直前の変更だけを取り消した | 古い写しと見分けられないので、人の変更が残り、知らせに出る。本当に取り消すときは盤の op か履歴を使う |
+
+守るのは人の変更である。AI がツールで変えた所は、外のファイルで消せる。`diff` が無いアプリは、古い写しかもしれないファイルでは置き換えず、どちらを残すかを人に聞く。
+
+アプリの側の条件は 2 つ。`diff` は変わった物ごとの op を返す（一覧を丸ごと差し替える op にすると、別の物を直した人の変更まで巻き込む）。`touches` は、丸ごと差し替える op が中の物すべてに触れると答える。
 
 ### データの置き場
 
@@ -165,7 +182,7 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | 番号 | ルール | 見るところ |
 |---|---|---|
 | **R01** | Dual-Lane の両方を持つ | 成果物のファイルを AI が外で作り直したとき、操作なしか `sync` 1 回で盤と画面に出るか。SKILL.md に両方の使い分けがあるか |
-| **R02** | 人が変えた所を AI の操作で消さない | 固有ツールが `base_revision` か保護の判定を通るか。`on_conflict="drop"` で落とした変更を返り値で伝えているか |
+| **R02** | 人が変えた所を AI の操作で消さない | 固有ツールが `base_revision` か保護の判定を通るか。`on_conflict="drop"` で落とした変更を返り値で伝えているか。`diff` が変わった物ごとの op を返すか（§1「外で書かれたファイルの取り込み」） |
 | **R03** | 書き方が違っても、同じ役目の仕組みを 2 つのアプリに置かない | D05 は同じ行の並びしか見つけない。初期文書の作成・外部ファイルの取り込み・書き出しのような役目が重なっていないか |
 | **R04** | 画面から先に作る | 利用者が触る口が動く骨格 → 正常系 → 異常系 → 品質の順になっているか。中身が無い口は「未実装」と答えるか |
 
@@ -188,7 +205,10 @@ comp-<name>/
 ```
 
 - [ ] 利用者が見る画面と、最初の使い方（何を打ち、何が出るか）を決める
-- [ ] 上のファイルを最小の中身で置く。`build_app` は `app.gui` → `app.whiteboard` → `app.expertise` → 固有ツールの順に組む。最初の文書は `first_doc` に名前を渡す。Markdown の盤なら `comp_sdk.markdown_board` を使う
+- [ ] 上のファイルを最小の中身で置く。`build_app` は `app.gui` → `app.whiteboard` → `app.expertise` → 固有ツールの順に組む。最初の文書は `first_doc` に名前を渡す。Markdown の盤なら次の 3 つを使い、自分では書かない
+  - 盤: `app.whiteboard(**markdown_board.whiteboard_kwargs(format=..., scratchpad=...), first_doc=...)`
+  - 書き出しと取り込み・専門知識: `markdown_app.MarkdownFiles` と `markdown_app.expertise_kwargs`
+  - 画面: `comp_app.json` の `ui.kit` に `md-editor`、頁で `CompMdEditor.create`
 - [ ] `.mcp.json` と README の構成図に足す
 - [ ] `tests/` に、stdio で起動して AI と GUI の両方から盤を変える E2E テストを足す
 - [ ] `install.bat` を流す
