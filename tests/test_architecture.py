@@ -309,6 +309,16 @@ def test_e01_rule_text_missing_from_the_guide(repo):
     assert "E01" in _probe_rules(repo)
 
 
+def test_p04_passes_once_module_loggers_share_the_handlers(repo):
+    assert "P04" in _probe_rules(repo)
+    _swap(APP, "    return app\n", (
+        "\n    @app.on_start\n    async def wire():\n"
+        "        for h in logging.getLogger('comp.' + app.id).handlers:\n"
+        "            logging.getLogger('comp_demo_app').addHandler(h)\n\n    return app\n"
+    ))(repo)
+    assert "P04" not in _probe_rules(repo)
+
+
 def test_m06_start_writes_into_the_workspace(repo):
     _swap(APP, "    return app\n", (
         "\n    @app.on_start\n    async def first():\n"
