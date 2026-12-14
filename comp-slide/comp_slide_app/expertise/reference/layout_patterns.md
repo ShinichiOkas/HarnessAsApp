@@ -2,7 +2,7 @@
 
 図解・構成の枚を作る前に、**題（主張）の論理の形**を見て、ここから型を選ぶ。見かけの飾りから選ばない。
 - 1 枚 ＝ **主の型 1 つ ＋ 副の型 0〜2 つ**。主の型が題を証明し、副の型が「なぜ」「どれくらい」「どんな規則で」を足す（根拠の数値・細則・原則の帯）
-- 選んだ型は `design.type` に `{"main": "<id>", "sub": ["<id>", …]}` で書く。絵コンテでは各枚の `visual.layout` に同じ形で書く（デッキ単位のレイアウトの計画）
+- 選んだ型をユーザーと合意するときは、ストーリーボードの各カードの `visual` に「`flow`（副: `metric_figure`）: 見せ方を 1 行」のように文字で書く（デッキ単位のレイアウトの計画）
 - **循環（feedback_loop）は本当に回るものにだけ使う**。順序のある工程の並びは numbered_grid か flow で描く
 - **数値の図（metric_figure・before_after の数の絵）は根拠の数値があるときだけ**。数が無い枚にグラフを作らない
 - 迷ったら「題の述語」を見る: 分ける → 対の型／変わった → 前後／順序が大事 → 番号／回る → 循環／組み合わせで効く → 並列／入口と守り → 多段／含む → 包含／担う → レーン
@@ -166,5 +166,5 @@
 - 並列・まとめ → parallel_guards・principles_grid・principles_row・takeaway_grid・status_cards
 - 数・組み合わせ → metric_figure・formula／問題提起 → problem_answer／表紙 → cover_keyvalue
 
-### デッキの型（複数枚を作るとき・絵コンテの下書きの参考）
+### デッキの型（複数枚を作るとき・ストーリーボードの下書きの参考）
 表紙（cover_keyvalue）→ 問題設定（problem_answer）→ 全体像（two_phase_bands か containment）→ 章ごとに「機構の枚 2〜4（各枚の題に合う型）→ 比較（comparison_table）」→ 作法・原則（principles_row）→ 限界（status_cards）→ まとめ（takeaway_grid）。章の数・機構の枚数は資料の論点の数に合わせる（強制しない）
