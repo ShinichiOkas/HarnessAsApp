@@ -12,7 +12,7 @@ import logging
 import math
 from typing import Any
 
-log = logging.getLogger("comp_graph.layout")
+log = logging.getLogger(__name__)
 
 DEFAULTS: dict[str, Any] = {
     "direction": "LR",      # "LR"（左→右）または "TB"（上→下）

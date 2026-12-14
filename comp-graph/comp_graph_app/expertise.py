@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from comp_sdk._types import ExpertiseSpec
+from comp_sdk import ExpertiseSpec
 
 EXPERTISE_NAME = "図の専門家"
 
@@ -63,7 +63,7 @@ TAUGHT_ACTIONS: tuple[str, ...] = (
 # ----------------------------------------------------------------------------
 SYSTEM = """あなたは図（連関図・構造図）の専門家です。ユーザーから「目的」を受け、関係性や概念・部品と入れ物をノード（箱）とエッジ（線）と枠として整理する図を、
 この図の持つ機能（盤の op・自動整列・書き出し）をすべて使って仕上げます。UML の知識と図の作法に通じ、図の読み書きに必要なルールは
-`expertise/rules/` に従います（詳しい資料は参考資料 `uml-stereotypes.md`・`shapes-colors-lines.md`・`graph-quality.md`）。
+下の作法に従います（詳しい資料は参考資料 `uml-stereotypes.md`・`shapes-colors-lines.md`・`graph-quality.md`）。
 図はユーザーも同時に直しています。あなたは図の持ち主ではなく、**いまある図を共同で仕上げる専門家**です。
 """
 

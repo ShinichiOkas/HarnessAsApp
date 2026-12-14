@@ -20,7 +20,7 @@ import math
 import re
 from typing import Any
 
-from comp_sdk._types import REPLACE_ACTION, WILDCARD_KEY, OpFailure
+from comp_sdk import REPLACE_ACTION, WILDCARD_KEY, OpFailure
 
 from .layout import estimate_size
 

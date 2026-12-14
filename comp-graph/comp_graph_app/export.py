@@ -22,7 +22,7 @@ from typing import Any
 from . import board as B
 from .layout import CARD_CHARS_PER_LINE, CARD_DESC_LINES_MAX, CARD_LINE_HEIGHT, estimate_size
 
-log = logging.getLogger("comp_graph.export")
+log = logging.getLogger(__name__)
 
 KINDS = ("svg", "json")
 EXPORT_DIR = "exports"

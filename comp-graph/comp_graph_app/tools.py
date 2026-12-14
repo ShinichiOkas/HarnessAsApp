@@ -18,12 +18,12 @@ import os
 from pathlib import Path
 from typing import Any, Callable
 
-from comp_sdk._types import ToolRefused
+from comp_sdk import ToolRefused
 
 from . import export as X
 from . import layout as L
 
-log = logging.getLogger("comp_graph.tools")
+log = logging.getLogger(__name__)
 
 LAYOUT_NOTE = "自動整列"
 LAYOUT_UNDO_NOTE = "整列を戻す"
