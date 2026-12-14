@@ -21,7 +21,7 @@ from typing import Any
 
 from comp_sdk import ToolRefused
 
-from . import persist, shell_bridge
+from . import outside, persist, shell_bridge
 
 VALID_MODES = ("trial", "all", "redo")
 REF_BUDGET = 60_000
@@ -185,7 +185,7 @@ async def start_batch(
     if not (st.get("write_cols") or []):
         raise ToolRefused("書く列がありません（指示に「G列に…書く」のように列を書くか、列の札を「書く」にしてください）")
 
-    if s.table is None:
+    if s.table is None or outside.changed(s):
         await asyncio.to_thread(_app._read_table, s)
 
     resolved_how = (

@@ -18,6 +18,7 @@ from . import (
     derived_ops,
     derived_sheets,
     new_book,
+    outside,
     row_notes,
     shell_bridge,
     source_guard,
@@ -401,6 +402,7 @@ def edit_table(s: Any, ops: Any, why: str, target: str | None = None) -> dict[st
         s.result_kind.clear()
         s.human_cells.clear()
         s.bound = None
+    outside.wrote(s)
     s.table = None
     s.table_rev = getattr(s, "table_rev", 0) + 1
     s.save()
@@ -507,6 +509,7 @@ def _status_payload(s: Any, limit: int = 20) -> dict[str, Any]:
     from . import app as _app
 
     s.sync()
+    outside.check(s)
     st = s.state
     if st.get("book") and s.table is None:
         try:
@@ -534,6 +537,7 @@ def _status_payload(s: Any, limit: int = 20) -> dict[str, Any]:
         "locked": is_locked(st["book"]) if st.get("book") else False,
         "run": dict(s.run),
         "preview": preview,
+        **({"human_edits_changed": s.changed_edits} if s.changed_edits else {}),
     }
 
 
@@ -544,6 +548,7 @@ def register_tools(app: Any, s: Any) -> list[str]:
         description=(
             "Excel の表を操作・参照・CSV 書き出しする統合ツール。"
             "action='status' で開いているブック・シート・見出し・行数・進捗・先頭プレビューを返す。"
+            "action='sync' で、自分で作った・書き換えた xlsx を盤と GUI へ反映して出来を検査する（path は別のブックに替えるときのフルパス）。"
             "action='edit' で ops（create_table/add_rows/delete_rows/set_cells/add_column/delete_column/"
             "move_column/sort/dedupe/aggregate/lookup）を適用する（人が開いたブックの元シート直接書換時は sheet を指定）。"
             "action='read' で同じブックの別シート（sheet）または別ブック（path）を start_row から読み取る。"
@@ -571,6 +576,13 @@ def register_tools(app: Any, s: Any) -> list[str]:
             shell_bridge.pulse_bump(s)
             await app.ensure_ui()
             return got
+        if act == "sync":
+            got = await asyncio.to_thread(outside.sync_book, s, str(path or ""), caller)
+            shell_bridge.chat(s, "system", outside.chat_line(got))
+            shell_bridge.pulse_bump(s)
+            await app.ensure_ui()
+            status = await asyncio.to_thread(_status_payload, s, limit)
+            return {**status, **got}
         if act == "read":
             res = await asyncio.to_thread(
                 sources.read_view, s, str(path or ""), str(sheet or ""), int(start_row or 0)
@@ -589,7 +601,7 @@ def register_tools(app: Any, s: Any) -> list[str]:
             got = await asyncio.to_thread(csv_export.export, s, str(sheet or ""), where, columns)
             shell_bridge.chat(s, "system", csv_export.chat_line(got))
             return got
-        raise ToolRefused(f"未対応の action です: {action!r}（status / edit / read / export_csv）")
+        raise ToolRefused(f"未対応の action です: {action!r}（status / sync / edit / read / export_csv）")
 
     @app.tool(
         description=(

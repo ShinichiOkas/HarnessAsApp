@@ -128,3 +128,93 @@ async def test_the_rules_reach_the_ai(tmp_path):
         guide = (await s.session.read_resource("comp://comp-sheet/guide")).contents[0].text
         for line in rules.read_text(encoding="utf-8").splitlines():
             assert line.lstrip("# ") in guide
+
+
+async def _made_table(s: Server) -> Path:
+    made = await s.ai("table", action="edit", ops=[
+        {"op": "create_table", "sheet": "表", "columns": ["ID", "メモ"], "rows": [["1", "a"], ["2", "b"]]}])
+    return Path(made["book"])
+
+
+def rewrite(path: Path, cells: dict[str, object], sheet: str = "表") -> None:
+    """Change the workbook the way a script outside the app does."""
+    wb = openpyxl.load_workbook(path)
+    for addr, value in cells.items():
+        wb[sheet][addr] = value
+    wb.save(path)
+    wb.close()
+
+
+@pytest.mark.asyncio
+async def test_outside_changes_show_up_and_keep_the_persons_edit(tmp_path):
+    async with server(tmp_path) as s:
+        book = await _made_table(s)
+        await s.human("edit_cell", addr="B2", value="人の値")
+        before = (await s.human("status_gui"))["table_rev"]
+        assert (await s.human("status_gui"))["table_rev"] == before  # the app's own write is not an outside change
+
+        rewrite(book, {"B3": "外の値"})
+        assert "外で書き換えられています" in (await s.ai("read"))["board_view"]
+        snap = await s.human("status_gui")  # what the page asks every few seconds
+        assert snap["table_rev"] == before + 1 and "B2" in snap["human_cells"]
+        table = (await s.human("table_data"))["table"]
+        cells = {r["r"]: r["c"] for r in table["rows"]}
+        assert cells[2]["B"] == "人の値" and cells[3]["B"] == "外の値"
+
+        rewrite(book, {"A4": "3", "B4": "足した行"})
+        got = await s.ai("table", action="sync")
+        assert got["changed"] is True and got["row_count"] == 3 and got["issues"] == []
+        assert got["human_edits_changed"] == {}
+        assert "足した行" in (await s.ai("read"))["board_view"]
+        assert (await s.ai("table", action="sync"))["changed"] is False
+
+
+@pytest.mark.asyncio
+async def test_sync_tells_when_a_persons_edit_was_replaced(tmp_path):
+    async with server(tmp_path) as s:
+        book = await _made_table(s)
+        await s.human("edit_cell", addr="B2", value="人の値")
+        rewrite(book, {"B2": "AI の値", "C1": "計", "C2": "=A2*2", "D2": "#REF!"})
+        await s.human("status_gui")  # the page notices first; the AI must still be told
+        got = await s.ai("table", action="sync")
+        assert got["human_edits_changed"] == {"B2": {"was": "人の値", "now": "AI の値"}}
+        assert any("計算済み" in i and "C2" in i for i in got["issues"])
+        assert any("エラーの値" in i and "D2" in i for i in got["issues"])
+        said = [ln["text"] for ln in (await s.ai("read"))["chat"]]
+        assert sum("人の値" in text for text in said) == 1
+        assert cell(book, "B2", "表") == "AI の値"  # sync itself writes nothing
+
+        back = await s.ai("table", action="edit", sheet="表", ops=[
+            {"op": "set_cells", "cells": {"B2": "人の値"}}])
+        assert back["ok"] is True, back
+        assert cell(book, "B2", "表") == "人の値"
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_edit_lands_after_an_outside_change(tmp_path):
+    async with server(tmp_path) as s:
+        book = await _made_table(s)
+        lock = book.with_name("~$" + book.name)
+        lock.touch()
+        await s.human("edit_cell", addr="B2", value="人の値")
+        rewrite(book, {"B3": "Excel の値"})
+        got = await s.ai("table", action="sync")
+        assert got["pending_writes"] == 1 and got["human_edits_changed"] == {}
+        lock.unlink()
+        assert (await s.human("status_gui"))["pending"] == 0
+        assert (cell(book, "B2", "表"), cell(book, "B3", "表")) == ("人の値", "Excel の値")
+
+
+@pytest.mark.asyncio
+async def test_sync_opens_a_workbook_the_ai_made_elsewhere(tmp_path):
+    async with server(tmp_path) as s:
+        first = await _made_table(s)
+        other = tmp_path / "作り直し.xlsx"
+        make_book(other, [["品目", "数"], ["りんご", "3"]], "売上")
+        got = await s.ai("table", action="sync", path=str(other))
+        assert (Path(got["book"]), got["sheet"], got["row_count"]) == (other, "売上", 1)
+        assert "りんご" in (await s.ai("read"))["board_view"] and first.is_file()
+
+        make_book(other, [["品目"], ["みかん"]], "新しい名前")  # the open sheet disappears
+        again = await s.ai("table", action="sync")
+        assert again["sheet"] == "新しい名前" and again["changed"] is True

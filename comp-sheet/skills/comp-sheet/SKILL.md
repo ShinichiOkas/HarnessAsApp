@@ -17,10 +17,28 @@ description: 共有 GUI スプレッドシート（comp-sheet）を使って、�
 | `comp_sheet_reply` | GUI の会話欄へ返答（Markdown）とチェックポイントを返す |
 | `comp_sheet_listen` | GUI 側からのユーザー発言や行バッチ処理開始イベントをライブ待受する |
 | `comp_sheet_materials` | 参考資料・専門作法の一覧・追加・閲覧・検索・ピン留め |
-| `comp_sheet_table` | 表そのものの状態確認（`status`）・作成／編集／集計／突き合わせ（`edit`）・別シート／別ブック読取（`read`）・CSV 書き出し（`export_csv`） |
+| `comp_sheet_table` | 表そのものの状態確認（`status`）・外で作った xlsx の反映と検査（`sync`）・作成／編集／集計／突き合わせ（`edit`）・別シート／別ブック読取（`read`）・CSV 書き出し（`export_csv`） |
 | `comp_sheet_batch` | 行ごとのバッチ処理の進捗確認（`status`）・開始（`start`）・チャンク取得（`next`）・結果書戻し（`submit`）・中断（`cancel`） |
 
-## 2. 基本ワークフロー
+## 2. 2 つのレーンの使い分け
+
+| レーン | いつ | やり方 |
+|---|---|---|
+| 自由制作 | 新しく作る・シート構成や書式ごと作り直す | `.xlsx` を自分で直接作る・書き換える → `comp_sheet_table(action="sync")` |
+| 安全差分 | 既存のブックの一部を直す・人が手を入れた後 | `comp_sheet_table(action="edit", ops=[...])` |
+
+**自由制作レーンの手順**
+
+1. `comp_sheet_table(action="status")` で今のブックのパス（`book`）と `pending_writes` を見る。書き込み待ちがあるブックは作り直さない（Excel を閉じて書けてから）。
+2. Python などで xlsx を書く。今のブックを書き換えても、別のファイルに作ってもよい。
+3. 今のブックなら `comp_sheet_table(action="sync")`、別のファイルなら `comp_sheet_table(action="sync", path="<フルパス>")` を呼ぶ。盤と GUI がその中身に替わる。前のブックはそのまま残る。行バッチの実行中は断られる。
+4. 返りを確かめる。
+   - `issues`: エラーの値・計算済みの値が無い式・見出しの抜けと重なり。直して、もう一度 sync する。openpyxl で書いた式は値を持たないので、Excel で開いて保存するまで GUI では空に見える。
+   - `human_edits_changed`: 人が GUI で直したセルの値が、外の書き換えで変わった所（`was` → `now`）。自分の書き換えが原因なら `action="edit"` の `set_cells` に `sheet` を付けて `was` に戻す。人が Excel で直した値なら触らない。
+
+sync はブックに何も書かない。呼び忘れても、GUI が開いていれば数秒で読み直すが、検査の結果は sync でしか返らない。人が Excel で保存した変更も同じ仕組みで GUI に出る。
+
+## 3. 基本ワークフロー
 
 ### A. 表の作成・編集・集計・突き合わせ
 1. `comp_sheet_read` または `comp_sheet_table(action="status")` で現在開いているブック・シート・見出しを確認する。
@@ -44,7 +62,7 @@ GUI でユーザーが「▶ 試す」「▶▶ 全件を流してブックに�
    - `mode="all"` / `"redo"` のときは人が直接編集したセルを保護しつつ `.xlsx` へアトミックに書き戻される（Excel で開かれている場合はロック解除まで待機）。
 4. **完了まで反復**: `submit` の返りで `finished: true` になるまでステップ 1〜3 を繰り返す。完了したら `comp_sheet_reply` で結果を簡潔に報告する。
 
-## 3. ライブ待受モード（`comp_sheet_listen`）
+## 4. ライブ待受モード（`comp_sheet_listen`）
 
 ユーザーと GUI 上でリアルタイムに表を共同作業したい場合：
 

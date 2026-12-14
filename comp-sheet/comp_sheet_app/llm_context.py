@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import board as B
-from . import derived_ops, sources
+from . import derived_ops, outside, sources
 
 REF_FILE_MAX = 200_000  # バイト。これより大きいファイルは本文を控えない
 
@@ -197,6 +197,8 @@ def render(s: Any):
             s().app.logger.exception("expert context: degraded: 足したシートの op を付けられません")
             made = []
         tail = others + vals + made
+        if s() is not None and outside.changed(s()):
+            tail.insert(0, "⚠ ブックが外で書き換えられています。下の表は前の中身です。comp_sheet_table の action=\"sync\" で読み直してください")
         return text + ("\n" + "\n".join(tail) if tail else "")
     return fn
 

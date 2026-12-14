@@ -25,6 +25,7 @@ from . import (
     csv_io,
     llm_context,
     new_book,
+    outside,
     paste,
     persist,
     shell_bridge,
@@ -37,7 +38,7 @@ from .xlsx_write import BookLocked, is_locked, write_cells
 PKG_DIR = Path(__file__).resolve().parent
 ROOT = PKG_DIR.parent
 
-DEFAULT_STATE: dict[str, Any] = {"format": "comp-sheet-state/1", **B.FIELDS, "human_cells": []}
+DEFAULT_STATE: dict[str, Any] = {"format": "comp-sheet-state/1", **B.FIELDS, "human_cells": [], "human_values": {}}
 FIRST_PROCESS = "処理"
 
 
@@ -51,6 +52,7 @@ class Sheet:
         self.results: dict[str, dict[str, str]] = {}
         self.result_kind: dict[str, str] = {}
         self.human_cells: set[str] = set()
+        self.human_values: dict[str, str] = {}
         self.run: dict[str, Any] = shell_bridge.idle_run()
         self.pending_writes: dict[str, str] = {}
         self.batch_job: batch.BatchJob | None = None
@@ -64,6 +66,8 @@ class Sheet:
         self.panels = shell_bridge.Panels(self)
         self.prev_trial: dict[str, Any] | None = None
         self.table_rev: int = 0
+        self.book_seen: tuple[str, tuple[int, int] | None] | None = None
+        self.changed_edits: dict[str, dict[str, str]] = {}
         self.csv_source: dict[str, str] | None = None
 
     def sync(self) -> bool:
@@ -87,14 +91,17 @@ class Sheet:
             if isinstance(got, dict):
                 self.state.update({k: v for k, v in got.items() if k in DEFAULT_STATE})
                 self.human_cells = set(self.state.get("human_cells") or [])
+                self.human_values = dict(self.state.get("human_values") or {})
         except FileNotFoundError:
             pass
         except Exception:  # noqa: BLE001
             self.app.logger.exception("state.json を読めません（既定で始めます）")
 
-    def save(self) -> None:
+    def save(self, by: str = "human") -> None:
         """人が直したセルの控えを残し、処理の欄を盤へ写す（盤が正）。"""
         self.state["human_cells"] = sorted(self.human_cells)
+        self.human_values = {a: v for a, v in self.human_values.items() if a in self.human_cells}
+        self.state["human_values"] = self.human_values
         try:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
             self.state_path.write_text(
@@ -102,7 +109,7 @@ class Sheet:
             )
         except OSError:
             self.app.logger.exception("state.json を書けません")
-        shell_bridge.push(self)
+        shell_bridge.push(self, by)
 
 
 def _snapshot(s: Sheet) -> dict[str, Any]:
@@ -125,6 +132,7 @@ def _read_table(s: Sheet) -> dict[str, Any]:
         return _blank_table(s)
     if not st["sheet"]:
         raise ToolRefused("ブックとシートを選んでください")
+    seen = outside.before_read(s)
     try:
         if not st.get("header_row"):
             st["header_row"] = xlsx_read.guess_header_row(st["book"], st["sheet"])
@@ -153,12 +161,13 @@ def _read_table(s: Sheet) -> dict[str, Any]:
     }
     out = columns.overlay(s, out)
     s.table = out
+    moved = outside.after_read(s, seen, _row_map(s))
     llm_context.refresh_sheets(s, str(st["book"]))
     hdr = {c.letter: str(c.header) for c in t.columns if str(c.header).strip()}
     hdr.update(columns.added_headers(s))
     if hdr != st.get("headers"):
         st["headers"] = hdr
-        s.save()
+        s.save("external" if moved else "human")
     return out
 
 
@@ -225,6 +234,7 @@ def _flush_locked(s: Sheet) -> None:
         )
         return
     extra = columns.header_cells(s, book, sheet, pending_batch)
+    moved = outside.changed(s)
     try:
         n = write_cells(book, sheet, {**pending_batch, **extra})
     except BookLocked as e:
@@ -232,6 +242,8 @@ def _flush_locked(s: Sheet) -> None:
         s.run["message"] = str(e)
         s.app.logger.warning("write waits: %s", e)
         return
+    if not moved:  # 外の変更がまだ読めていなければ、控えを残して次の確かめに任せる
+        outside.wrote(s)
     s.run["locked"] = False
     columns.written(s, extra)
     for addr, v in pending_batch.items():
@@ -266,7 +278,7 @@ def _flush_locked(s: Sheet) -> None:
             rm[r][letters] = v
 
 
-def _open_book_impl(s: Sheet, path: str) -> dict[str, Any]:
+def _open_book_impl(s: Sheet, path: str, by: str = "human") -> dict[str, Any]:
     s.sync()
     p = Path(str(path or "").strip().strip('"'))
     if not p.is_file():
@@ -298,7 +310,7 @@ def _open_book_impl(s: Sheet, path: str) -> dict[str, Any]:
         s.state["header_row"] = 0
         vis = [x["name"] for x in sheets if not x["hidden"]] or names
         s.state["sheet"] = vis[0] if vis else ""
-    s.save()
+    s.save(by)
     persist.tick(s, force=True)
     s.app.logger.info("opened book %s (%d sheets)", p.name, len(sheets))
     return {"sheets": sheets, "state": s.state, "locked": is_locked(p)}
@@ -431,6 +443,8 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         if r <= int(s.state["header_row"] or 0):
             raise ToolRefused("見出しの行より上は直せません")
         s.human_cells.add(f"{col}{r}")
+        s.human_values[f"{col}{r}"] = value
+        s.changed_edits.pop(f"{col}{r}", None)
         s.pending_writes[f"{col}{r}"] = value
         res = s.results.get(str(r))
         if res and col in res:
@@ -508,6 +522,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         if s.pending_writes and not locked and not s.run["running"]:
             _flush(s)
         persist.tick(s)
+        outside.check(s)
         return {**_snapshot(s), "locked": locked}
 
     @app.human_tool

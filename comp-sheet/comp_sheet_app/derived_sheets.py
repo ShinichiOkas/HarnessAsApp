@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from . import derived_ops, new_book, row_notes, source_guard, table_ops, xlsx_add_sheet, xlsx_read
+from . import derived_ops, new_book, outside, row_notes, source_guard, table_ops, xlsx_add_sheet, xlsx_read
 from .xlsx_write import BookLocked, is_locked
 
 log = logging.getLogger(__name__)
@@ -221,6 +221,7 @@ def into_new_sheet(s: Any, book: Path, before: dict[str, Any], ops: list[dict[st
     added, problem = add(s, book, tables, source)
     if problem:
         return refused([problem])
+    outside.wrote(s)
     s.table_rev = getattr(s, "table_rev", 0) + 1
     s.emit("saved")
     shown = main if main is not None else extra[0]
