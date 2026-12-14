@@ -2,18 +2,17 @@
 
 Somebody who rewrites a document file worked from a copy, and that copy may be older than the board. Comparing
 the file with the latest revision would read "did not know about the person's edit" as "undid the person's edit".
-So every later change by somebody else is tested on its own: is the file closer to the board just before that
-change, or to the board just after it? Differences that have nothing to do with the change count on both sides
-and cancel out. A file that resembles neither was written afresh: it applies, and what it replaced is reported.
+So every later change is tested on its own: does the file hold what the change took away, or what it put there?
+A file that kept less than half of the board was written afresh: it applies, and what it replaced is reported.
 
 The AI's own tool edits are not protected: the outside writer is usually the same AI, or a person deleting in an
 editor what the AI wrote.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections import Counter
+from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 from typing import Any
 
 from ._types import (
@@ -30,7 +29,20 @@ from ._types import (
 )
 
 _NAMED_MAX = 3
-_CHANGES_MAX = 100  # how many changes to test before giving up; normally the newest one settles it
+_LIKENESS_MAX = 40_000  # pairs of lines to compare by likeness; beyond that only equal lines count
+_CHANGES_MAX = 100  # how many revisions to test; normally the newest one settles it
+
+
+@dataclass(frozen=True)
+class Doubt:
+    """A change by somebody else that the file may have replaced, and the conflict keys it was about."""
+
+    change: Change
+    keys: frozenset[str]
+    known: bool = False  # the writer had read it
+
+    def touched_by(self, keys: frozenset[str]) -> bool:
+        return WILDCARD_KEY in self.keys or WILDCARD_KEY in keys or not keys.isdisjoint(self.keys)
 
 
 @dataclass(frozen=True)
@@ -39,7 +51,7 @@ class Origin:
 
     revision: int
     unseen: tuple[Change, ...] = ()  # changes by others the writer did not know, oldest first
-    unsure: tuple[Change, ...] = ()  # changes by others the file neither keeps nor undoes
+    doubts: tuple[Doubt, ...] = ()  # changes by others the file may have replaced knowingly, oldest first
 
 
 @dataclass(frozen=True)
@@ -86,32 +98,38 @@ def file_bytes(spec: WhiteboardSpec, doc: Doc, path: str | None) -> bytes:
     return layer.to_file(doc, path=path)[0] if layer is not None else spec.dump_fn(doc)
 
 
-def distance(spec: WhiteboardSpec, base: Doc, outside: Doc, path: str | None) -> int:
-    """How much has to change to get from `base` to `outside`: the content of the ops, or file lines without `diff`."""
-    if spec.diff is not None:
-        return sum(_weight({k: v for k, v in op.items() if k != "action"}) for op in spec.diff(base, outside))
-    a, b = _unlike_lines(file_bytes(spec, base, path), file_bytes(spec, outside, path))
-    return len(a) + len(b)
+def leaning(spec: WhiteboardSpec, before: Doc, after: Doc, outside: Doc, path: str | None) -> float:
+    """Positive if `outside` is nearer to `after` than to `before`, negative if it is the other way round."""
+    if _by_ops(spec):
+        return _ops_weight(spec, before, outside) - _ops_weight(spec, after, outside)
+    b, a, x = (_lines(spec, doc, path) for doc in (before, after, outside))
+    gone, new, rest = b - a, a - b, x - (a & b)
+    has_gone, has_new = _found(gone, rest), _found(new, rest)
+    return (gone.total() - has_gone + has_new) - (new.total() - has_new + has_gone)
 
 
-def same_writer(spec: WhiteboardSpec, last: Doc, base: Doc, outside: Doc, path: str | None) -> bool:
-    """Whether `outside` goes on from `last`, the same writer's previous file, rather than from `base`."""
-
-    def letters(doc: Doc) -> int:
-        a, b = ("\n".join(part) for part in _unlike_lines(file_bytes(spec, doc, path), file_bytes(spec, outside, path)))
-        return len(a) + len(b) - 2 * sum(m.size for m in SequenceMatcher(None, a, b).get_matching_blocks())
-
-    return letters(last) <= letters(base)
+def is_copy_of(spec: WhiteboardSpec, base: Doc, outside: Doc, path: str | None) -> bool:
+    """Whether `outside` kept more than half of `base`, rather than being written afresh."""
+    if _by_ops(spec):
+        return _ops_weight(spec, base, outside) < _ops_weight(spec, spec.empty(), outside)
+    b, x, nothing = (_lines(spec, doc, path) for doc in (base, outside, spec.empty()))
+    return 2 * ((b & x) - nothing).total() > (b - nothing).total()
 
 
-def _unlike_lines(a: bytes, b: bytes) -> tuple[list[str], list[str]]:
-    x, y = (data.decode("utf-8", "replace").splitlines() for data in (a, b))
-    left: tuple[list[str], list[str]] = ([], [])
-    for tag, i1, i2, j1, j2 in SequenceMatcher(None, x, y, autojunk=False).get_opcodes():
-        if tag != "equal":
-            left[0].extend(x[i1:i2])
-            left[1].extend(y[j1:j2])
-    return left
+def is_blank(spec: WhiteboardSpec, doc: Doc, path: str | None) -> bool:
+    if _by_ops(spec):
+        return _ops_weight(spec, spec.empty(), doc) == 0
+    return not _lines(spec, doc, path) - _lines(spec, spec.empty(), path)
+
+
+def _by_ops(spec: WhiteboardSpec) -> bool:
+    """A plain text file is compared by its lines: its ops name paragraph ids, which the file does not hold."""
+    return spec.diff is not None and getattr(spec.dump_fn, "file_layer", None) is None
+
+
+def _ops_weight(spec: WhiteboardSpec, base: Doc, outside: Doc) -> int:
+    assert spec.diff is not None
+    return sum(_weight({k: v for k, v in op.items() if k != "action"}) for op in spec.diff(base, outside))
 
 
 def _weight(value: Any) -> int:
@@ -122,9 +140,26 @@ def _weight(value: Any) -> int:
     return max(1, len(value.splitlines())) if isinstance(value, str) else 1
 
 
-def touches_change(keys: frozenset[str], change: Change) -> bool:
-    """Whether an op with these keys is about something `change` also changed (an inserted paragraph has no key)."""
-    return not change.keys or (bool(keys) and (WILDCARD_KEY in change.keys or not keys.isdisjoint(change.keys)))
+def _lines(spec: WhiteboardSpec, doc: Doc, path: str | None) -> Counter[str]:
+    text = file_bytes(spec, doc, path).decode("utf-8", "replace")
+    return Counter(line for line in text.splitlines() if line.strip())
+
+
+def _found(lines: Counter[str], there: Counter[str]) -> float:
+    """How many of `lines` are `there`; a reworded line counts by its likeness if that is more than half."""
+    exact = lines & there
+    left, others = lines - exact, [_letter_pairs(line) for line in there - exact]
+    likeness = 0.0
+    if len(left) * len(others) <= _LIKENESS_MAX:
+        for line, n in left.items():
+            a = _letter_pairs(line)
+            best = max((2 * (a & b).total() / (a.total() + b.total()) for b in others), default=0.0)
+            likeness += n * best if best > 0.5 else 0.0
+    return exact.total() + likeness
+
+
+def _letter_pairs(line: str) -> Counter[str]:
+    return Counter(line[i : i + 2] for i in range(len(line)))
 
 
 def protected(change: Change, by: Author) -> bool:
@@ -141,30 +176,48 @@ def find_origin(
     *,
     by: Author,
     path: str | None,
+    merged: Container[int] = (),
 ) -> Origin:
-    """Walk back from `latest` until a change by somebody else turns out to be known to the writer."""
+    """Walk back from `latest` until a change turns out to be in the file: its writer knew that one and all before.
+
+    `merged` are the revisions that came from outside files: finding one in the file proves nothing.
+    """
     unseen: list[Change] = []
-    unsure: list[Change] = []
-    empty = spec.empty()
-    from_nothing = distance(spec, empty, outside, path)
-    for r in range(latest, 1, -1):
+    doubts: list[Doubt] = []
+    for r in range(latest, max(1, latest - _CHANGES_MAX), -1):
         c = changes.get(r)
-        if c is None:
-            break  # pruned history: nothing older can be judged
-        if not protected(c, by):
-            continue
-        if len(unseen) + len(unsure) >= _CHANGES_MAX:
-            break
         before, after = doc_at(r - 1), doc_at(r)
-        if before is None or after is None:
+        if c is None or before is None or after is None or c.summary == OPEN_SUMMARY:
+            break  # nothing older can be judged
+        if r in merged or c.by == by == "external":
+            continue
+        mine = protected(c, by)
+        lean = leaning(spec, before, after, outside, path)
+        if lean > 0:
+            if mine:
+                doubts.insert(0, Doubt(c, _keys(spec, before, after), known=True))
             break
-        d_before, d_after = distance(spec, before, outside, path), distance(spec, after, outside, path)
-        if d_after < d_before:
+        # A blank document leaves no trace in its copies, so the person's first change gets the benefit of the doubt.
+        if (doubts or not is_blank(spec, before, path)) and not is_copy_of(spec, before, outside, path):
+            # It replaced every change so far.
+            everything = frozenset({WILDCARD_KEY})
+            doubts[:0] = [Doubt(p, everything) for q, p in sorted(changes.items()) if q <= r and protected(p, by)]
             break
-        # Only a file that shares something with `before` can be a copy of it. An empty `before` has nothing to share.
-        is_copy = d_before == 0 or d_before < from_nothing or (not unsure and distance(spec, empty, before, path) == 0)
-        (unseen if is_copy and d_before < d_after else unsure).insert(0, c)
+        if mine:
+            if lean < 0:
+                unseen.insert(0, c)
+            else:
+                doubts.insert(0, Doubt(c, _keys(spec, before, after)))
     if unseen:
         first = unseen[0].revision
-        return Origin(first - 1, tuple(unseen), tuple(c for c in unsure if c.revision < first))
-    return Origin(latest, (), tuple(unsure))
+        return Origin(first - 1, tuple(unseen), tuple(d for d in doubts if d.change.revision < first))
+    return Origin(latest, (), tuple(doubts))
+
+
+def _keys(spec: WhiteboardSpec, before: Doc, after: Doc) -> frozenset[str]:
+    """What a change was about, in the ids of the document after it (an op that inserts has no key of its own)."""
+    if spec.diff is None:
+        return frozenset({WILDCARD_KEY})
+    there = (k for op in spec.diff(before, after) for k in spec.touches_fn(before, op))
+    back = (k for op in spec.diff(after, before) for k in spec.touches_fn(after, op))
+    return frozenset((*there, *back))

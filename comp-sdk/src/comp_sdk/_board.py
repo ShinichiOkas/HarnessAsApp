@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ._outside import Origin, OutsideMerge, file_bytes, find_origin, protected, same_writer, touches_change
+from ._outside import Doubt, Origin, OutsideMerge, file_bytes, find_origin, leaning, protected
 from ._ports import Clock, Pulse
 from ._types import (
     AUTHORS,
@@ -91,6 +91,7 @@ class _Open:
     redo: dict[str, list[int]] = field(default_factory=lambda: {c: [] for c in CALLERS})
     pending: dict[int, bytes] = field(default_factory=dict)
     stale_writer: tuple[int, Doc] | None = None  # (origin revision, content) of the last outside file that was behind
+    merged: set[int] = field(default_factory=set)  # revisions made by `merge_outside`
 
 
 class Board:
@@ -365,30 +366,33 @@ class Board:
             except Exception as exc:  # noqa: BLE001
                 self._log.warning("board: diff with the outside file of %r failed (%s)", st.name, exc)
         if ops is None:
-            return OutsideMerge(origin.revision, None, origin.unseen, origin.unsure)
+            return OutsideMerge(origin.revision, None, origin.unseen, tuple(d.change for d in origin.doubts if not d.known))
         blocked: list[DroppedOp] = []
         if origin.unseen:  # known to be behind, so a doubtful change by somebody else wins over the file
             for op in list(ops):
                 keys = self._keys_of(base, op)
-                if any(touches_change(keys, c) for c in origin.unsure):
+                if any(d.touched_by(keys) and not d.known for d in origin.doubts):
                     ops.remove(op)
                     blocked.append(DroppedOp(op, tuple(sorted(keys))))
         result = await self.apply(ops, origin.revision, by=by, note=note, on_conflict="drop")
         if isinstance(result, ApplyResult) and blocked:
             result = dataclasses.replace(result, dropped=(*result.dropped, *blocked))
+        if getattr(result, "applied", ()):
+            st.merged.add(result.revision)
         st.stale_writer = (origin.revision, outside) if origin.unseen else None
         done = [self._keys_of(base, op) for op in getattr(result, "applied", ())]
-        overwritten = tuple(c for c in origin.unsure if any(touches_change(k, c) for k in done))
+        overwritten = tuple(d.change for d in origin.doubts if any(d.touched_by(k) for k in done))
         return OutsideMerge(origin.revision, result, origin.unseen, overwritten)
 
     def _outside_base(self, st: _Open, outside: Doc, latest: int, by: Author) -> tuple[Origin, Doc | None]:
         """The revision the file came from and its content. Runs off the event loop."""
         spec = self._spec
         try:
-            origin = find_origin(spec, outside, latest, st.index, self.doc_at, by=by, path=st.path)
+            origin = find_origin(spec, outside, latest, st.index, self.doc_at, by=by, path=st.path, merged=st.merged)
         except Exception as exc:  # noqa: BLE001
             self._log.warning("board: cannot tell what the outside file of %r was written from (%s)", st.name, exc)
-            doubtful = tuple(c for r, c in sorted(st.index.items()) if r <= latest and protected(c, by))
+            everything = frozenset({WILDCARD_KEY})
+            doubtful = tuple(Doubt(c, everything) for r, c in sorted(st.index.items()) if r <= latest and protected(c, by))
             return Origin(latest, (), doubtful), self.doc_at(latest)
         base = self.doc_at(origin.revision)
         if origin.unseen and st.stale_writer is not None and st.stale_writer[0] == origin.revision:
@@ -397,7 +401,7 @@ class Board:
             layer = getattr(spec.dump_fn, "file_layer", None)
             if layer is not None:  # give its paragraphs the ids they got on the board
                 last = layer.from_file(file_bytes(spec, last, st.path), layer.to_file(st.doc)[1], (), path=st.path)[0]
-            if base is None or same_writer(spec, last, base, outside, st.path):
+            if base is None or leaning(spec, base, last, outside, st.path) >= 0:
                 base = last
         return origin, base
 

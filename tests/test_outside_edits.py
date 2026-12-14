@@ -254,6 +254,14 @@ async def test_graph_human_edit_during_the_import_is_still_saved(graph, monkeypa
 
 
 @pytest.mark.asyncio
+async def test_graph_changing_a_node_the_person_added_is_not_taken_for_an_old_copy(graph):
+    async with graph() as d:
+        await d.edit(node("h"))
+        await d.outside(rewrite(d.copy(), set_label("h", "言い直した")))
+        assert labels(d.doc)["h"] == "言い直した" and "古い" not in d.told()
+
+
+@pytest.mark.asyncio
 async def test_graph_outside_write_with_the_same_size_and_time_stamp_is_noticed(graph):
     async with graph() as d:
         stamp = d.path.stat()
@@ -359,6 +367,65 @@ async def test_markdown_rewrite_from_scratch_applies_and_names_what_it_replaced(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reworded", ["人が足した段落。", "人が足した長めの段落。\n続きの行。", "人が足した長めの段落をもう少し続けて書く。"])
+async def test_markdown_rewording_what_the_person_added_leaves_one_paragraph(write, reworded):
+    async with write() as d:
+        await d.edit({"action": "insert", "after": para(d.doc, "一つ目。"), "text": "人が足した長めの段落。"})
+        await d.outside(d.copy().replace("人が足した長めの段落。", reworded))
+        assert d.copy() == TEXT.replace("一つ目。", "一つ目。\n\n" + reworded)
+        assert "古い" not in d.told() and "上書き" in d.told()
+
+
+@pytest.mark.asyncio
+async def test_markdown_unrelated_text_in_place_of_the_added_paragraph_keeps_both(write):
+    """Indistinguishable from an old copy with a paragraph of its own at the same place."""
+    async with write() as d:
+        await d.edit({"action": "insert", "after": para(d.doc, "一つ目。"), "text": "締め切りは金曜日です。"})
+        await d.outside(d.copy().replace("締め切りは金曜日です。", "Something else entirely."))
+        assert {"締め切りは金曜日です。", "Something else entirely."} <= {b["text"] for b in d.doc["blocks"]}
+        assert "古い" in d.told()
+
+
+@pytest.mark.asyncio
+async def test_markdown_rewording_the_added_paragraph_and_its_neighbours_leaves_no_double(write):
+    async with write() as d:
+        await d.edit({"action": "insert", "after": para(d.doc, "一つ目。"), "text": "人が足した長めの段落。"})
+        new = "# 題\n\n一つ目を直した。\n\n人が足した長めの段落を直した。\n\n二つ目を直した。\n\n三つ目。\n"
+        await d.outside(new)
+        assert d.copy() == new
+
+
+@pytest.mark.asyncio
+async def test_markdown_both_append_to_the_end(write):
+    async with write() as d:
+        stale = d.copy()
+        await d.edit({"action": "insert", "after": para(d.doc, "三つ目。"), "text": "締め切りは金曜日です。"})
+        await d.outside(stale + "\n参考文献を追記しました。\n")
+        assert {"締め切りは金曜日です。", "参考文献を追記しました。"} <= {b["text"] for b in d.doc["blocks"]}
+        assert "古い" in d.told()
+
+
+@pytest.mark.asyncio
+async def test_markdown_rewrite_of_a_draft_typed_step_by_step_is_not_doubled(write):
+    async with write() as d:
+        for i in range(5):
+            last = d.doc["blocks"][-1]["id"]
+            await d.edit({"action": "insert", "after": last, "text": f"下書きの{'甲乙丙丁戊'[i]}について考えたこと。"})
+        new = "# 題\n\n" + "\n\n".join(f"Section {i}: rewritten in English from scratch." for i in range(6)) + "\n"
+        await d.outside(new)
+        assert d.copy() == new and "上書き" in d.told()
+
+
+@pytest.mark.asyncio
+async def test_markdown_ai_rewords_by_tool_what_the_person_added_then_edits_the_file(write):
+    async with write() as d:
+        await d.edit({"action": "insert", "after": para(d.doc, "一つ目。"), "text": "人が足した。"})
+        await d.edit({"action": "replace", "id": para(d.doc, "人が足した。"), "text": "AI が整えた。"}, by="agent")
+        await d.outside(d.copy().replace("三つ目。", "外で直した。"))
+        assert d.copy() == "# 題\n\n一つ目。\n\nAI が整えた。\n\n二つ目。\n\n外で直した。\n" and d.told() == ""
+
+
+@pytest.mark.asyncio
 async def test_markdown_what_the_ai_wrote_can_be_deleted_in_an_editor(write):
     async with write() as d:
         await d.edit({"action": "insert", "after": para(d.doc, "一つ目。"), "text": "AI が足した。"}, by="agent")
@@ -422,6 +489,17 @@ async def test_sync_tells_what_it_kept_and_a_second_sync_continues(write, tmp_pa
         assert MB.text_of(d.doc) == (
             "# 題\n\n人が直した。\n\n二つ目。\n\n三つ目。\n\n下書き。\n\n追記 1。\n\n追記 2。\n"
         )
+
+
+@pytest.mark.asyncio
+async def test_sync_after_the_ai_reworded_by_tool_what_the_person_added(write, tmp_path):
+    async with write() as d:
+        await d.edit({"action": "insert", "after": para(d.doc, "一つ目。"), "text": "締め切りは金曜日です。"})
+        await d.edit({"action": "replace", "id": para(d.doc, "締め切りは金曜日です。"), "text": "Due Friday."}, by="agent")
+        outside = tmp_path / "draft.md"
+        outside.write_bytes(d.copy().replace("三つ目。", "外で直した。").encode())
+        res = await MarkdownFiles(d.app, max_bytes=10**6).sync(str(outside))
+        assert MB.text_of(d.doc) == "# 題\n\n一つ目。\n\nDue Friday.\n\n二つ目。\n\n外で直した。\n" and "kept" not in res
 
 
 # ----------------------------------------------------------------------

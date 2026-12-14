@@ -70,6 +70,7 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | 置き場 | `app.data_dir`・`app.home`・`app.workspace_dir`・`app.bundled_path(rel)` |
 | データの URL | Python は `app.data_url(name, rel, version=None)`、JS は `CompClient.dataUrl(name, path, version)`。`name` は `serve_data` に渡した名前 |
 | 盤・会話・資料 | `app.board`・`app.materials`・`app.whiteboard_instance`（`.chat`・`.pulse`）、AI への知らせは `app.notify_agent(文)` |
+| 外のファイルの取り込み | 盤の型に直した文書を `await app.home.merge_outside(doc, by="agent", note="")` に渡す。住み家のファイルは SDK が自分で取り込む。返り値の `message()` は、残した物・当てなかった物・上書きした物を伝える文（無ければ空） |
 | Markdown のアプリ | `comp_sdk.markdown_board`（`whiteboard_kwargs(format=, scratchpad=)` ほか）、`comp_sdk.markdown_app` の `MarkdownFiles(app, max_bytes=, encode=None, decode=None)`（`.export(path="")`・`.sync(source_path)`）・`expertise_kwargs(package, name=, system=, ops_notes=)`・`op_json(op)` |
 | Markdown の画面 | `comp_app.json` の `ui.kit` に `md-editor` を足すと使える。`CompMdEditor.create({...})` の `render` と `highlight` を `CompScribe.mount` に渡す。DOM の組み立ては `CompDom.el` |
 | 画面 | `CompScribe.mount`・`write`・`busy`・`select`・`say`・`refresh`、`CompClient.callTool`・`dialog`・`window` |
@@ -93,8 +94,8 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 |---|---|
 | 今の版をもとに変えた・消した | そのまま当たる |
 | 人の変更より前の写しをもとに変えた | 人の変更は残り、外の変更も当たる。同じ所を変えていれば人の版が残る。画面の知らせと会話の両方に出る |
-| 一から書き直した | そのまま当たる。上書きした人の変更と、戻せる版の番号が知らせに出る |
-| 人の直前の変更だけを取り消した | 古い写しと見分けられないので、人の変更が残り、知らせに出る。本当に取り消すときは盤の op か履歴を使う |
+| 一から書き直した（もとの行を半分も残していない） | そのまま当たる。上書きした人の変更と、戻せる版の番号が知らせに出る |
+| 人の直前の変更だけを取り消した、人が足した段落を似ていない文に差し替えた | 古い写しと見分けられないので、人の変更が残り、知らせに出る。本当に取り消すときは盤の op か履歴を使う |
 
 守るのは人の変更である。AI がツールで変えた所は、外のファイルで消せる。`diff` が無いアプリは、古い写しかもしれないファイルでは置き換えず、どちらを残すかを人に聞く。
 
