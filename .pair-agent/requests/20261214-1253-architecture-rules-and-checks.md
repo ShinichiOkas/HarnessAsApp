@@ -3,6 +3,6 @@
 - 原文: 「プロジェクトのアーキテクチャ、守るべきルールを明文化してdocs/archtecture.mdに明記、READMEからリンク、必要ならCLAUDE.md等にもルールとして書き込み、今後のアプリケーション実装時にぶれないルールとチェックの仕組みを作ってください。既存のcomp-*がルールを逸脱してい部分などが発生したらルールに例外を作るのではなく実装を修正する方向にします。」
 - 種類: 作る・直す
 - 完了の定義（師匠の言葉から）: 文書があり README からリンクされている／必要なルールが CLAUDE.md・GEMINI.md にある／ルールを確かめるチェックが走る／既存 comp-* の逸脱が、例外でなく実装の修正で解消しチェックが通る
-- 状態: 完了
-- 確認欄: 0c78886 で `scripts/check_architecture.py` が違反 0 件（開始時 124 件）・`pytest` が 166 passed・`.mcp.json` の設定で 5 アプリが起動し、各 8 ツールを返して作業フォルダーに何も作らず終了。README と CLAUDE.md / GEMINI.md から docs/architecture.md へリンク済み。未確認: 実際のデスクトップ窓・本物の Excel / PowerPoint・MCP ホストからの再接続
-- 報告した時刻: 2026-12-14 14:33 +0900
+- 状態: 作業中（R03: 外部ファイルの監視が comp-slide と comp-sheet に重複。SDK へ移す）
+- 確認欄: 0c78886 で `scripts/check_architecture.py` が違反 0 件（開始時 124 件）・`pytest` が 166 passed・`.mcp.json` の引数（コマンドのパスは絶対パスに直した）で 5 アプリが起動し、各 8 ツールを返して作業フォルダーに何も作らず終了。README と CLAUDE.md / GEMINI.md から docs/architecture.md へリンク済み。未確認: 実際のデスクトップ窓・本物の Excel / PowerPoint・MCP ホストからの再接続
+- 報告した時刻:
