@@ -151,5 +151,6 @@ if errorlevel 1 (
 echo.
 echo === Done ===
 echo   Run tests : venv\Scripts\python.exe -m pytest -q
+echo   Check rules: venv\Scripts\python.exe scripts\check_architecture.py  ^(docs\architecture.md^)
 echo   Run graph : venv\Scripts\python.exe -m comp_graph_app --open-on-start --workspace .
 exit /b 0
