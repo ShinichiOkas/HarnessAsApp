@@ -644,6 +644,23 @@ class HomeKeeper:
             doc = self._spec.empty()
             return await self._activate_locked(doc, name=nm, path=path, home=home, by=by, raw=None)
 
+    async def ensure_first_doc(self, name: str) -> BoardSnapshot | None:
+        """Create and open `name` when nothing is open and the home holds no document at all."""
+        snap = self._board.snapshot()
+        if snap is not None:
+            return snap
+        docs = await self.list_docs()
+        if isinstance(docs, Refusal) or docs:
+            return None  # unreadable home, or the user picks one from the list
+        res = await self.new_doc(name, by="human")
+        if isinstance(res, Refusal) and res.code == "exists":  # a file of another format has that name
+            res = await self.new_doc(str(res.extra["suggested"]), by="human")
+        if isinstance(res, Refusal):
+            self._log.warning("home: cannot create the first document %r: %s", name, res.message)
+            return None
+        self._log.info("home: created the first document %r", res.name)
+        return res
+
     async def import_doc(self, path: str, *, by: Author = "human") -> BoardSnapshot | Refusal:
         if not isinstance(path, str) or not path or not os.path.isabs(path):
             return Refusal("bad_request", "path は絶対パスで渡してください。")

@@ -210,10 +210,7 @@ class Whiteboard:
         )
         exp = self.expertise
         if exp is not None:
-            if exp.system.strip():
-                parts.append(f"## 専門指針（{exp.name}）\n{exp.system.strip()}")
-            if exp.ops_doc.strip():
-                parts.append(f"## 盤操作リファレンス（ops）\n{exp.ops_doc.strip()}")
+            parts.extend(exp.guide_sections(Path(self._app.root)))
             if exp.knowledge_dir:
                 ref_dir = Path(self._app.root) / exp.knowledge_dir / "reference"
                 if ref_dir.is_dir():

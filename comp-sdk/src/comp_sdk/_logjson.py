@@ -187,8 +187,12 @@ def drop_mcp_root_handlers() -> int:
     return len(dropped)
 
 
-def setup(app_id: str, log_dir: Path) -> list[str]:
-    """Attach the JSONL+stderr handler to `comp_sdk` and `comp.<app_id>` loggers."""
+def setup(app_id: str, log_dir: Path, package: str = "") -> list[str]:
+    """Attach the JSONL+stderr handler to the `comp_sdk`, `comp.<app_id>` and app package loggers.
+
+    `package` is the app's import package (`comp_<name>_app`), so every `logging.getLogger(__name__)`
+    below it reaches the same file.
+    """
     drop_mcp_root_handlers()
     _utf8_stderr_if_redirected()
     _quiet_third_party_loggers()
@@ -198,7 +202,7 @@ def setup(app_id: str, log_dir: Path) -> list[str]:
     setattr(h, _MARK, True)
 
     old: set[logging.Handler] = set()
-    for name in ("comp_sdk", f"comp.{app_id}"):
+    for name in dict.fromkeys(("comp_sdk", f"comp.{app_id}", package.split(".")[0] or "comp_sdk")):
         lg = logging.getLogger(name)
         lg.setLevel(logging.INFO)
         lg.propagate = False

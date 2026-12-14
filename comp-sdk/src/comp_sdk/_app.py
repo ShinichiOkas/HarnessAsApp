@@ -14,6 +14,7 @@ import sys
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -220,6 +221,10 @@ class App:
         self._human_tools: dict[str, _RegisteredTool] = {}
         self._on_start_hooks: list[Callable[[], Any]] = []
         self._on_stop_hooks: list[Callable[[], Any]] = []
+        self._on_first_use_hooks: list[Callable[[], Any]] = []
+        self._first_doc: str = ""
+        self._started = False
+        self._first_use: asyncio.Task[None] | None = None
 
         self._csrf_token: str = secrets.token_urlsafe(32)
         self._gui_server: _UvicornHandle | None = None
@@ -242,6 +247,16 @@ class App:
     @property
     def whiteboard_instance(self) -> Whiteboard | None:
         return self._wb
+
+    @property
+    def ui_mode(self) -> str:
+        """How the GUI is shown: `auto`, `window`, `browser` or `headless` (`--ui` wins over `COMP_APP_UI`)."""
+        return self._ui_mode
+
+    @property
+    def environ(self) -> Mapping[str, str]:
+        """Read-only environment this app was built with (`build_app(environ=)`, else `os.environ`)."""
+        return MappingProxyType(self._environ)
 
     @property
     def csrf_token(self) -> str:
@@ -278,6 +293,10 @@ class App:
         target = p.resolve() if p.is_absolute() else self.bundled_path(rel)
         self._data_mounts.mount(name, target)
 
+    def data_url(self, name: str, rel: str, *, version: object = None) -> str:
+        """URL of the file `rel` inside the folder registered with `serve_data(name, ...)`."""
+        return self._data_mounts.url(name, rel, version)
+
     def expertise(
         self,
         *,
@@ -301,13 +320,16 @@ class App:
         suffix: str,
         empty: Any,
         apply: Any,
+        first_doc: str = "",
         **kwargs: Any,
     ) -> Whiteboard:
+        """Define the board. With `first_doc`, an empty home gets a document of that name on first use."""
         if self._wb is not None:
             raise DefinitionError("app.whiteboard(...) may only be called once")
         spec = WhiteboardSpec(format=format, suffix=suffix, empty=empty, apply=apply, **kwargs)
         wb = Whiteboard(self, spec, expertise=self._expertise)
         self._wb = wb
+        self._first_doc = first_doc.strip()
         prefix = self.manifest.tool_prefix
         self._wb_tools.clear()
         for td in tool_defs(wb, prefix):
@@ -390,6 +412,15 @@ class App:
         self._on_start_hooks.append(fn)
         return fn
 
+    def on_first_use(self, fn: Callable[[], Any]) -> Callable[[], Any]:
+        """Run `fn` once, when a person or the AI first uses the app and the first document is settled.
+
+        Starting the process is not a use. `app.board.snapshot()` is None if the home already holds
+        documents and none has been opened yet.
+        """
+        self._on_first_use_hooks.append(fn)
+        return fn
+
     def on_stop(self, fn: Callable[[], Any]) -> Callable[[], Any]:
         self._on_stop_hooks.append(fn)
         return fn
@@ -407,11 +438,39 @@ class App:
         if self.manifest.summary:
             parts.append(self.manifest.summary)
         if self._expertise is not None:
-            if self._expertise.system:
-                parts.append(self._expertise.system)
-            if self._expertise.ops_doc:
-                parts.append(self._expertise.ops_doc)
+            parts.extend(self._expertise.guide_sections(self.root))
         return "\n\n".join(parts)
+
+    def _first_use_timing(self, name: str, arguments: dict[str, Any], caller: Caller) -> str:
+        """When this call counts as the first use: `before` it runs, `after` it (it opens a document), or not (``)."""
+        if name != f"{self.manifest.tool_prefix}_docs" or name not in self._wb_tools:
+            return "before"
+        action = arguments.get("action", "list")
+        if action in ("open", "new", "import"):
+            return "after"
+        return "before" if caller == "human" or action == "open_ui" else ""
+
+    async def _settle_first_use(self) -> None:
+        if not self._started:
+            return
+        if self._first_use is None:
+            self._first_use = asyncio.create_task(self._run_first_use())
+        if asyncio.current_task() is not self._first_use:
+            await asyncio.shield(self._first_use)  # concurrent callers wait for the same document
+
+    async def _run_first_use(self) -> None:
+        if self._wb is not None and self._first_doc:
+            try:
+                await self._wb.home.ensure_first_doc(self._first_doc)
+            except Exception:  # noqa: BLE001
+                self.logger.exception("cannot create the first document")
+        for hook in self._on_first_use_hooks:
+            try:
+                res = hook()
+                if inspect.isawaitable(res):
+                    await res
+            except Exception:  # noqa: BLE001
+                self.logger.exception("on_first_use hook failed")
 
     async def _invoke_tool(self, name: str, arguments: dict[str, Any], *, caller: Caller) -> Any:
         tools = self._all_gui_tools() if caller == "human" else self._all_mcp_tools()
@@ -422,10 +481,15 @@ class App:
         kwargs.pop("caller", None)
         if reg.accepts_caller:
             kwargs["caller"] = caller
+        timing = self._first_use_timing(name, kwargs, caller)
+        if timing == "before":
+            await self._settle_first_use()
         try:
             res = reg.fn(**kwargs)
             if inspect.isawaitable(res):
                 res = await res
+            if timing == "after" and self.board.snapshot() is not None:
+                await self._settle_first_use()
             return res
         except ToolRefused as exc:
             return {"ok": False, "code": "refused", "message": str(exc)}
@@ -697,7 +761,7 @@ class App:
         if args.open_on_start:
             self._open_on_start = True
 
-        setup_logging(self.id, self.log_dir)
+        setup_logging(self.id, self.log_dir, self.manifest.entry)
         try:
             asyncio.run(self._run_async(standalone=bool(args.standalone)))
         except KeyboardInterrupt:
@@ -742,6 +806,7 @@ class App:
                 res = hook()
                 if inspect.isawaitable(res):
                     await res
+            self._started = True
 
             if standalone or self._open_on_start:
                 await self.ensure_ui()
@@ -762,6 +827,9 @@ class App:
                 server = self._build_mcp_server(_local_invoke, _local_guide)
                 await server.run_stdio_async()
         finally:
+            self._started = False
+            if self._first_use is not None:
+                await asyncio.wait([self._first_use], timeout=10.0)
             for hook in reversed(self._on_stop_hooks):
                 with contextlib.suppress(Exception):
                     res = hook()

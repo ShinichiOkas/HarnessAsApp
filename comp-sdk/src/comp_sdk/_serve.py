@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from urllib.parse import quote
 
 from ._types import DefinitionError
 
@@ -38,6 +39,14 @@ class DataMounts:
 
     def directory(self, name: str) -> Path | None:
         return self._mounts.get(name)
+
+    def url(self, name: str, rel: str, version: object = None) -> str:
+        """URL the GUI loads `rel` from. `version` defeats the browser cache when the file is rewritten."""
+        if name not in self._mounts:
+            raise DefinitionError(f"unknown data mount: {name!r} (call app.serve_data first)")
+        path = quote(str(rel).replace("\\", "/").lstrip("/"), safe="/")
+        tail = f"?v={quote(str(version), safe='')}" if version not in (None, "") else ""
+        return f"/_sdk/data/{name}/{path}{tail}"
 
     def resolve(self, name: str, rel: str) -> Path | None:
         base = self._mounts.get(name)

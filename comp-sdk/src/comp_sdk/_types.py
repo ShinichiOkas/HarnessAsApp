@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal
 
 SCRIBE_PROTOCOL = 1
@@ -726,3 +727,18 @@ class ExpertiseSpec:
             or ".." in kd.replace("\\", "/").split("/")
         ):
             raise DefinitionError("knowledge_dir must be a safe relative folder under the app root")
+
+    def guide_sections(self, root: Path) -> list[str]:
+        """Guide text for the AI: the role, the ops reference, and every `rules/*.md` in full."""
+        parts: list[str] = []
+        if self.system.strip():
+            parts.append(f"## 専門指針（{self.name}）\n{self.system.strip()}")
+        if self.ops_doc.strip():
+            parts.append(f"## 盤操作リファレンス（ops）\n{self.ops_doc.strip()}")
+        if self.knowledge_dir:
+            given = "\n".join(parts)
+            texts = [p.read_text(encoding="utf-8-sig").strip() for p in sorted((root / self.knowledge_dir / "rules").glob("*.md"))]
+            rules = [t for t in texts if t and t not in given]  # some apps already put a rule in `system`
+            if rules:
+                parts.append("## ドメインのルール\n" + "\n\n".join(rules))
+        return parts

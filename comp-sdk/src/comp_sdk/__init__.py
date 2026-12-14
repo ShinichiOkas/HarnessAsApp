@@ -4,19 +4,28 @@ from __future__ import annotations
 from . import markdown_board
 from ._app import App
 from ._types import (
+    CHAT_KINDS,
     REPLACE_ACTION,
     WILDCARD_KEY,
     DefinitionError,
+    Doc,
+    ExpertiseSpec,
+    Op,
     OpFailure,
     ToolDefinitionError,
     ToolRefused,
+    no_doc_message,
 )
 
 __version__ = "0.1.0"
 
 __all__ = [
     "App",
+    "CHAT_KINDS",
     "DefinitionError",
+    "Doc",
+    "ExpertiseSpec",
+    "Op",
     "OpFailure",
     "REPLACE_ACTION",
     "ToolDefinitionError",
@@ -24,4 +33,5 @@ __all__ = [
     "WILDCARD_KEY",
     "__version__",
     "markdown_board",
+    "no_doc_message",
 ]

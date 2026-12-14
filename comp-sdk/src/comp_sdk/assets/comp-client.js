@@ -192,10 +192,18 @@
     onVisibility: onVisibility,
   };
 
+  // app.serve_data(name, ...) で公開したファイルの URL。version を変えるとブラウザのキャッシュを避ける
+  function dataUrl(name, path, version) {
+    var rel = String(path || '').replace(/\\/g, '/').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
+    var tail = version === undefined || version === null || version === '' ? '' : '?v=' + encodeURIComponent(version);
+    return '/_sdk/data/' + encodeURIComponent(name) + '/' + rel + tail;
+  }
+
   global.CompClient = {
     ready: ready,
     appInfo: appInfo,
     callTool: callTool,
+    dataUrl: dataUrl,
     csrfToken: csrfToken,
     dialog: dialog,
     window: windowApi,

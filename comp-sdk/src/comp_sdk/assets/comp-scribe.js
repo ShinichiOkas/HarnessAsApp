@@ -15,6 +15,7 @@
  *   CompScribe.busy(true|false)
  *   CompScribe.select(selection)  // プロパティ更新 ＋ docs(action:'select') でサーバーへ選択同期
  *   CompScribe.say(text, kind)
+ *   await CompScribe.refresh()    // サーバーの今の盤と会話を読み直す
  * ============================================================================ */
 (function (global) {
   'use strict';
@@ -1554,6 +1555,12 @@
     S.say(text, kind);
   }
 
+  // サーバーの今の盤と会話を読み直す（送れていない変更は残す）
+  function refresh() {
+    if (!S || !S.root) return Promise.resolve();
+    return Promise.resolve(S.refresh(false));
+  }
+
   global.CompScribe = {
     PROTOCOL: PROTOCOL,
     HIGHLIGHT_TOKEN: HIGHLIGHT_TOKEN,
@@ -1562,6 +1569,7 @@
     busy: busy,
     select: select,
     say: say,
+    refresh: refresh,
     _internals: {
       othersKeys: othersKeys, findPrefix: findPrefix, protocolProblem: protocolProblem, saveLabel: saveLabel,
       homeLabel: homeLabel, staleText: staleText, extractSelectionIds: extractSelectionIds,
