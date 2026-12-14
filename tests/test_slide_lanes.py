@@ -113,3 +113,53 @@ async def test_the_watch_can_be_turned_off_and_exports_go_to_the_home(tmp_path):
         chosen = tmp_path / "別の場所" / "提出"
         got = await s.ai("deck", action="export_pptx", output_path=str(chosen))
         assert Path(got["output_path"]) == chosen.with_suffix(".pptx") and got["size"] > 0
+
+
+@pytest.mark.asyncio
+async def test_replacing_the_deck_keeps_the_previous_one(tmp_path):
+    async with server(tmp_path) as s:
+        await s.ai("docs", action="new", name="企画")
+        pptx = Path((await s.ai("deck", action="sync"))["pptx_path"])
+        rewrite(pptx, "人が PowerPoint で直した")
+        new = tmp_path / "new.pptx"
+        rewrite(new, "AI の作り直し")
+        for args in ({"action": "sync", "source_path": str(new)}, {"action": "import_pptx", "source_path": str(new)}):
+            got = await s.ai("deck", **args)
+            kept = Presentation(got["previous_pptx"])
+            assert kept.slides[0].shapes.title.text == "人が PowerPoint で直した"
+            assert Presentation(str(pptx)).slides[0].shapes.title.text == "AI の作り直し"
+            rewrite(pptx, "人が PowerPoint で直した")
+        await s.ai("write", base_revision=(await s.board())[0], ops=[
+            {"action": "sb_set", "storyboard": [{"sb_id": "a", "title": "一枚だけ"}]}])
+        got = await s.ai("deck", action="build_from_storyboard")
+        assert len(Presentation(got["previous_pptx"]).slides) == 2 and got["slide_count"] == 1
+        assert got["storyboard"][0]["state"] == "generated" and got["storyboard"][0]["slide_id"]
+
+
+@pytest.mark.asyncio
+async def test_a_card_edited_while_the_deck_is_built_keeps_the_edit(tmp_path, monkeypatch):
+    from comp_slide_app import app as A
+
+    monkeypatch.setenv("COMP_APP_DATA_DIR", str(tmp_path / "data"))
+    app = A.build_app()
+    await app.whiteboard_instance.start()
+    try:
+        await app.home.new_doc("企画")
+        board = app.board
+        await board.apply([{"action": "sb_set", "storyboard": [{"sb_id": "a", "title": "甲"}, {"sb_id": "b", "title": "乙"}]}],
+                          board.snapshot().revision, by="agent")
+        commit = A._commit_deck_summary
+
+        async def slow(*args, **kwargs):
+            await board.apply([{"action": "sb_update", "sb_id": "a", "patch": {"title": "人の題"}}],
+                              board.snapshot().revision, by="human")
+            return await commit(*args, **kwargs)
+
+        monkeypatch.setattr(A, "_commit_deck_summary", slow)
+        got = await A._build_from_storyboard_impl(app, caller="agent", renderer="pillow")
+        cards = {c["sb_id"]: c for c in board.snapshot().doc["storyboard"]}
+        assert cards["a"]["title"] == "人の題" and cards["b"]["state"] == "generated"
+        assert got["kept_human_cards"] == ["a"]
+        assert got["storyboard"][0]["title"] == "人の題" and got["revision"] == board.snapshot().revision
+    finally:
+        await app.whiteboard_instance.stop()

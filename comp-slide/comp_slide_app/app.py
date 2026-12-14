@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import copy
 import os
-import shutil
 import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
@@ -96,12 +95,28 @@ def _ensure_pptx_sync(app: App, doc_id: str) -> Path:
     return p
 
 
+async def _replace_pptx(app: App, src: Path, pptx_path: Path) -> Path | None:
+    """`src` で PPTX を丸ごと入れ替える。前の版（人が PowerPoint で直した分を含む）の写しの場所を返す。"""
+    from .deck import fileio
+
+    def work() -> Path | None:
+        data = fileio.read_shared(src)
+        kept = fileio.keep_generation(pptx_path)
+        fileio.save_bytes(data, pptx_path)
+        return kept
+
+    try:
+        with app.artifacts.writing(pptx_path):
+            return await asyncio.to_thread(work)
+    except (fileio.SaveBlocked, fileio.SaveFailed, OSError) as exc:
+        raise ToolRefused(f"PPTX を入れ替えられませんでした: {exc}") from None
+
+
 async def _commit_deck_summary(
     app: App,
     *,
     render: bool = False,
     renderer: str = "auto",
-    extra_ops: list[dict[str, Any]] | None = None,
     by: str = "agent",
     note: str = "",
 ) -> tuple[dict[str, Any], int]:
@@ -117,15 +132,14 @@ async def _commit_deck_summary(
         renderer=_renderer(app, renderer),
         preview_url=lambda rel, version: app.data_url("previews", rel, version=version),
     )
-    ops: list[dict[str, Any]] = [{"action": "set", "key": "deck_summary", "value": summary}]
-    if extra_ops:
-        ops.extend(extra_ops)
-    # 最新の revision を取り直して安全に反映する
+    # 描画は長い。その間に別の文書が開かれていたら、そちらの盤には書かない
     latest = app.board.snapshot()
-    rev = latest.revision if latest is not None else snap.revision
-    res = await app.board.apply(ops, rev, by=by, note=note)
+    if latest is None or latest.doc_id != snap.doc_id:
+        raise ToolRefused("処理の途中で別の文書が開かれたので、盤には反映していません。元の文書を開いて sync してください。")
+    rev = latest.revision
+    res = await app.board.apply([{"action": "set", "key": "deck_summary", "value": summary}], rev, by=by, note=note)
     new_rev = getattr(res, "revision", rev)
-    if render:  # 画像まで描き直したときだけ、外の変更を映し終えたとみなす
+    if render and getattr(res, "applied", None):  # 画像まで描き直したときだけ、外の変更を映し終えたとみなす
         app.artifacts.accept(look)
     return summary, new_rev
 
@@ -138,7 +152,7 @@ async def _build_from_storyboard_impl(
     theme: str = "",
     renderer: str = "auto",
 ) -> dict[str, Any]:
-    from .deck import OperationError, apply_deck_operations, inspect_deck
+    from .deck import OperationError, apply_deck_operations, fileio, inspect_deck
 
     snap = _require_doc(app)
     doc = S.normalize_doc(snap.doc)
@@ -168,6 +182,7 @@ async def _build_from_storyboard_impl(
         font=use_font,
     )
     images_dir = app.data_dir / "images"
+    previous = await asyncio.to_thread(fileio.keep_generation, pptx_path) if replace else None
     try:
         with app.artifacts.writing(pptx_path):
             applied_info = await asyncio.to_thread(
@@ -198,17 +213,28 @@ async def _build_from_storyboard_impl(
         app,
         render=True,
         renderer=renderer,
-        extra_ops=[{"action": "sb_set", "storyboard": updated_sb}],
         by=by,
         note="ストーリーボードから PPTX を生成",
     )
+    # 生成の間に人が直したカードはそのまま残す（そのカードにだけ「生成済み」の印が付かない）
+    marks = [
+        {"action": "sb_update", "sb_id": c["sb_id"], "patch": {k: c[k] for k in ("state", "slide_id") if k in c}}
+        for c in updated_sb
+    ]
+    marked = await app.board.apply(
+        marks, snap.revision, by=by, note="生成したスライドをカードに結び付け", on_conflict="drop"
+    )
+    new_rev = getattr(marked, "revision", new_rev)
+    latest = app.board.snapshot()
     return {
         "ok": True,
         "pptx_path": str(pptx_path),
         "slide_count": summary.get("slide_count", 0),
         "theme": use_theme,
         "applied": applied_info,
-        "storyboard": updated_sb,
+        "kept_human_cards": [d.op.get("sb_id") for d in getattr(marked, "dropped", ())],
+        "storyboard": latest.doc["storyboard"] if latest is not None else updated_sb,
+        "previous_pptx": str(previous) if previous is not None else "",
         "deck_summary": summary,
         "revision": new_rev,
     }
@@ -313,14 +339,13 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
 
         if act == "sync":
             raw_src = str(source_path or "").strip().strip('"')
+            previous: Path | None = None
             if raw_src:
                 src = Path(raw_src)
                 if not src.is_file() or src.suffix.lower() != ".pptx":
                     raise ToolRefused(f"同期元の .pptx ファイルが見つかりません: {source_path}")
-                pptx_path.parent.mkdir(parents=True, exist_ok=True)
                 if src.resolve() != pptx_path.resolve():
-                    with app.artifacts.writing(pptx_path):
-                        await asyncio.to_thread(shutil.copy2, src, pptx_path)
+                    previous = await _replace_pptx(app, src, pptx_path)
             by = "human" if caller == "human" else "agent"
             summary, new_rev = await _commit_deck_summary(
                 app,
@@ -342,6 +367,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 "ok": True,
                 "doc_id": snap.doc_id,
                 "pptx_path": str(pptx_path),
+                "previous_pptx": str(previous) if previous is not None else "",
                 "slide_count": summary.get("slide_count", len(images)),
                 "renderer": summary.get("renderer", ""),
                 "images": images,
@@ -397,9 +423,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
             src = Path(str(source_path or "").strip().strip('"'))
             if not src.is_file() or src.suffix.lower() != ".pptx":
                 raise ToolRefused(f"取り込める .pptx ファイルが見つかりません: {source_path}")
-            pptx_path.parent.mkdir(parents=True, exist_ok=True)
-            with app.artifacts.writing(pptx_path):
-                await asyncio.to_thread(shutil.copy2, src, pptx_path)
+            previous = await _replace_pptx(app, src, pptx_path)
             by = "human" if caller == "human" else "agent"
             summary, new_rev = await _commit_deck_summary(
                 app,
@@ -413,6 +437,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
                 "ok": True,
                 "source_path": str(src),
                 "pptx_path": str(pptx_path),
+                "previous_pptx": str(previous) if previous is not None else "",
                 "quality": quality,
                 "deck_summary": summary,
                 "revision": new_rev,

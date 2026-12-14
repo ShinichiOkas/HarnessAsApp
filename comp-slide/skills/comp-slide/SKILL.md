@@ -17,6 +17,8 @@ description: 共有 GUI スライドエディタ（comp-slide）を使って、�
 | **安全差分レーン** | 既存 PPTX の部分修正・客先テンプレート改修・ユーザーが PowerPoint で手直しした後の微調整 | `comp_slide_deck(action="operations")` で保護要素（チャート・SmartArt・アニメーション等）を守りながらアトミックに差分適用 |
 
 - **ストーリーボード（`comp_slide_write` の `sb_*`）** は「構成・要点・台本をユーザーと合意するための共有ホワイトボード」として使う。
+- PPTX を丸ごと入れ替える操作（`sync` の `source_path`・`import_pptx`・`build_from_storyboard`）は、前の版の写しの場所を `previous_pptx` で返す（新しい順に 5 つ残る）。ユーザーが PowerPoint で直した後なら、入れ替える前に直した所を取り込むか、入れ替えてよいか相談する。
+- `build_from_storyboard` の `kept_human_cards` は、生成の間にユーザーが直したので触らなかったカード。
 - `comp_slide_deck(action="build_from_storyboard")` は超速ラフ下書き専用の任意オプション（高品質な本番スライドでは自由制作レーンを使う）。
 
 ## 2. 利用可能な MCP ツール（8 本）

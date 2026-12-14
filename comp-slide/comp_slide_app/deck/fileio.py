@@ -135,6 +135,14 @@ def _snapshot_generation(target: Path, history_dir: Path, now: datetime) -> Path
     return dest
 
 
+def keep_generation(target: Path) -> Path | None:
+    """丸ごと入れ替える前の `target` を隣の `history/` に写す（新しい順に `KEEP_GENERATIONS` 個まで）。無ければ None。"""
+    history = Path(target).parent / "history"
+    kept = _snapshot_generation(Path(target), history, datetime.now())
+    _prune(history, KEEP_GENERATIONS)
+    return kept
+
+
 # ---------------------------------------------------------------------------
 # 保存
 # ---------------------------------------------------------------------------
