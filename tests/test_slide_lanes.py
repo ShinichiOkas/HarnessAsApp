@@ -163,3 +163,21 @@ async def test_a_card_edited_while_the_deck_is_built_keeps_the_edit(tmp_path, mo
         assert got["storyboard"][0]["title"] == "人の題" and got["revision"] == board.snapshot().revision
     finally:
         await app.whiteboard_instance.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_deck_open_elsewhere_is_refused_with_the_reason_and_stays_as_it_was(tmp_path):
+    async with server(tmp_path) as s:
+        await s.ai("docs", action="new", name="企画")
+        pptx = Path((await s.ai("deck", action="sync"))["pptx_path"])
+        new = tmp_path / "new.pptx"
+        rewrite(new, "新しい版")
+        before = pptx.read_bytes()
+        with open(pptx, "rb"):  # no delete sharing, as PowerPoint holds it
+            for args in (
+                {"action": "import_pptx", "source_path": str(new)},
+                {"action": "operations", "operations": [{"action": "add_slide", "layout": {"name": "Blank"}}]},
+            ):
+                got = await s.ai("deck", **args)
+                assert got["ok"] is False and "PowerPoint 等で開いている" in got["message"], got
+        assert pptx.read_bytes() == before

@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 import contextlib
+import glob
 import json
 import logging
 import os
 import re
 import secrets
+import shutil
 import time
+from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from ._types import ToolRefused
 
-__all__ = ["export_target", "safe_stem", "write_atomic", "write_export", "write_json"]
+__all__ = ["export_target", "keep_generation", "replacing", "safe_stem", "write_atomic", "write_export", "write_json"]
 
 logger = logging.getLogger(__name__)
 
@@ -23,13 +27,17 @@ _REPLACE_TRIES = 20
 _REPLACE_WAIT_S = 0.03
 
 
-def write_atomic(path: str | os.PathLike[str], data: bytes) -> None:
-    """Replace `path` with `data`; after a failure the old file is untouched. Creates the folder. Raises `OSError`."""
+@contextlib.contextmanager
+def replacing(path: str | os.PathLike[str]) -> Iterator[Path]:
+    """Yields a temporary path beside `path`; what the block wrote there becomes `path` when the block ends.
+
+    After an exception, or when another program holds `path` (`PermissionError`), the old file is untouched.
+    """
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{secrets.token_hex(4)}.comp-tmp")
     try:
-        tmp.write_bytes(data)
+        yield tmp
         for left in range(_REPLACE_TRIES - 1, -1, -1):
             try:
                 os.replace(tmp, p)
@@ -41,6 +49,29 @@ def write_atomic(path: str | os.PathLike[str], data: bytes) -> None:
     finally:
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
+
+
+def write_atomic(path: str | os.PathLike[str], data: bytes) -> None:
+    """Replace `path` with `data`; after a failure the old file is untouched. Creates the folder. Raises `OSError`."""
+    with replacing(path) as tmp:
+        tmp.write_bytes(data)
+
+
+def keep_generation(path: str | os.PathLike[str], folder: str | os.PathLike[str], *, keep: int) -> Path | None:
+    """Copy `path` into `folder` before it is replaced, and drop all but the newest `keep` copies.
+
+    Returns the copy, or None if there is no such file yet. Raises `OSError`.
+    """
+    p, to = Path(path), Path(folder)
+    if not p.is_file():
+        return None
+    to.mkdir(parents=True, exist_ok=True)
+    copy = to / f"{p.stem}.{datetime.now():%Y%m%d-%H%M%S.%f}{p.suffix}"
+    shutil.copy2(p, copy)
+    for old in sorted(to.glob(f"{glob.escape(p.stem)}.*{p.suffix}"))[:-keep]:
+        with contextlib.suppress(OSError):
+            old.unlink(missing_ok=True)
+    return copy
 
 
 def write_json(path: str | os.PathLike[str], obj: Any, *, indent: int | None = 2) -> None:

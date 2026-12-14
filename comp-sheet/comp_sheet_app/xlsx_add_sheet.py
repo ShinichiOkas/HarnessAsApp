@@ -17,10 +17,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import logging
-import os
 import re
-import shutil
-import tempfile
 import unicodedata
 import zipfile
 from pathlib import Path
@@ -248,10 +245,7 @@ def add_sheets(path, tables: list[dict[str, Any]], source_sheet: str = "",
     for ref, hit in cells.items():
         by_text.setdefault((re.match(r"[A-Z]+", ref).group(0), hit[3]), hit)
 
-    fd, tmp_name = tempfile.mkstemp(prefix=p.stem + ".", suffix=".tmp", dir=str(p.parent))
-    os.close(fd)
-    tmp = Path(tmp_name)
-    try:
+    with W.replacing_book(p) as tmp:
         with zipfile.ZipFile(p) as zi:
             wb = zi.read(W._WORKBOOK).decode("utf-8")
             rels = zi.read(W._WORKBOOK_RELS).decode("utf-8")
@@ -315,20 +309,6 @@ def add_sheets(path, tables: list[dict[str, Any]], source_sheet: str = "",
                     zo.writestr(ni, data)
                 for part, data in new_parts:
                     zo.writestr(part, data, compress_type=zipfile.ZIP_DEFLATED)
-        try:
-            shutil.copymode(p, tmp)
-        except OSError:
-            pass
-        try:
-            os.replace(tmp, p)
-        except PermissionError as e:
-            raise W.BookLocked(f"{p.name} を置き換えられない（Excel などが開いている）") from e
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                log.warning("一時ファイルを消せなかった: %s", tmp)
     log.info("added %d sheet(s) to %s: %s (rewritten: %s)", len(names), p.name, ", ".join(names),
              ", ".join(n for n in names if n in own) or "-")
     return names

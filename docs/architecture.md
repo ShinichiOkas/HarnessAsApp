@@ -72,7 +72,7 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | 盤・会話・資料 | `app.board`・`app.materials`・`app.whiteboard_instance`（`.chat`・`.pulse`）、AI への知らせは `app.notify_agent(文)` |
 | 外のファイルの取り込み | 盤の型に直した文書を `await app.home.merge_outside(doc, by="agent", note="")` に渡す。住み家のファイルは SDK が自分で取り込む。返り値の `message()` は、残した物・当てなかった物・上書きした物を伝える文（無ければ空） |
 | 盤とは別の成果物ファイル | `app.artifacts`。読む直前に `look = app.artifacts.look(path)`、読めたら `accept(look)`（外で変わっていたら真）。自分で書くときは `with app.artifacts.writing(path):` で囲む。気づき方は、呼ばれたときに見る `check(path, read, busy=)` か、見回り続ける `follow(current, read, every=2.0)` のどちらか |
-| ファイルを書く | `comp_sdk.files` の `write_json(path, obj)`・`write_atomic(path, data)`（途中で失敗しても前のファイルが残る）、書き出しは `export_target(path, suffix)`・`write_export(target, data)`・`safe_stem(name, default)`。行き先の指定が無ければ `app.home.write_export(名前, data)`（住み家の `exports/`） |
+| ファイルを書く | `comp_sdk.files` の `write_json(path, obj)`・`write_atomic(path, data)`、ライブラリに書かせるときは `with replacing(path) as tmp:`（どれも、途中で失敗しても前のファイルが残る）。丸ごと入れ替える前の版は `keep_generation(path, folder, keep=)` で残す。書き出しは `export_target(path, suffix)`・`write_export(target, data)`・`safe_stem(name, default)`。行き先の指定が無ければ `app.home.write_export(名前, data)`（住み家の `exports/`） |
 | Markdown のアプリ | `comp_sdk.markdown_board`（`whiteboard_kwargs(format=, scratchpad=)` ほか）、`comp_sdk.markdown_app` の `MarkdownFiles(app, max_bytes=, encode=None, decode=None)`（`.export(path="")`・`.sync(source_path)`）・`expertise_kwargs(package, name=, system=, ops_notes=)`・`op_json(op)` |
 | Markdown の画面 | `comp_app.json` の `ui.kit` に `md-editor` を足すと使える。`CompMdEditor.create({...})` の `render` と `highlight` を `CompScribe.mount` に渡す |
 | 頁の小物 | `CompDom.el`（要素を組み立てる）・`CompDom.esc`（HTML に埋め込む）・`CompDom.toast`（少しの間だけ出る知らせ。残す知らせは `CompScribe.say`） |

@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from comp_sdk import ToolRefused
+from comp_sdk import ToolRefused, files
 from comp_sdk.files import write_atomic, write_json
 
 from . import board as B
@@ -205,21 +205,9 @@ def rewrite_sheets(path: Path, tables: list[dict[str, Any]], drop: str = "") -> 
 
 
 def keep_generation(s: Any, path: Path, keep: int = 20) -> Path | None:
-    """書き直す前のブックを世代として data_dir/generations へ写す（表の操作の取り消しの元）。"""
-    import shutil
-    import time
-
-    if not path.is_file():
-        return None
-    folder = Path(s.app.data_dir) / "generations"
+    """書き直す前のブックを data_dir/generations へ写す（表の操作の取り消しの元）。写せなくても操作は続ける。"""
     try:
-        folder.mkdir(parents=True, exist_ok=True)
-        dst = folder / f"{path.stem}.{time.strftime('%Y%m%d-%H%M%S')}.{time.monotonic_ns() % 1000000:06d}{path.suffix}"
-        shutil.copy2(path, dst)
-        olds = sorted(folder.glob(f"{path.stem}.*{path.suffix}"))
-        for p in olds[:-keep]:
-            p.unlink(missing_ok=True)
-        return dst
+        return files.keep_generation(path, Path(s.app.data_dir) / "generations", keep=keep)
     except OSError as e:
         s.app.logger.warning("generation of %s not kept: %s", path.name, e)
         return None

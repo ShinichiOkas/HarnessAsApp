@@ -4,24 +4,26 @@
 - 対象のシートの XML を文字列のまま開き、対象の `<c>` だけを `t="inlineStr"` に差し替える（ElementTree で書き直さない）。
 - 書き換えるのは「対象のシートの XML」と、数式のセルを潰したときの `xl/calcChain.xml`（とその参照）だけ。
   ほかの zip の部品は中身をそのまま写す（順・日付・圧縮方式も保つ）。
-- 一時ファイルに作ってから `os.replace`（途中で落ちても元が残る）。Excel が開いていれば `BookLocked`。
+- 置き換えは `replacing_book`（途中で落ちても元が残る）。Excel が開いていれば `BookLocked`。
 - 値の種類: 文字＝inlineStr／数値＝`<v>`／真偽＝`t="b"`／式＝`<f>`（計算済みの値は書かない＝Excel が開くまで無い）。
   式を書いたときだけ workbook.xml に `fullCalcOnLoad="1"` を足す（ほかの部品は変えない）。
-- 依存は標準ライブラリだけ。
+- openpyxl に依存しない。
 """
 
 from __future__ import annotations
 
 import logging
-import os
 import posixpath
 import re
 import shutil
-import tempfile
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
+
+from comp_sdk.files import replacing
 
 log = logging.getLogger(__name__)
 
@@ -334,6 +336,18 @@ def _set_full_calc_on_load(data: bytes) -> bytes:
     return s.encode("utf-8")
 
 
+@contextmanager
+def replacing_book(p: Path) -> Iterator[Path]:
+    """`comp_sdk.files.replacing` のブック版。Excel などが開いていて置き換えられなければ `BookLocked`。"""
+    try:
+        with replacing(p) as tmp:
+            yield tmp
+            with suppress(OSError):
+                shutil.copymode(p, tmp)
+    except PermissionError as e:
+        raise BookLocked(f"{p.name} を置き換えられない（Excel などが開いている）") from e
+
+
 def write_cells(path, sheet: str, cells: dict, *, formulas: bool = False, numbers: bool = False) -> WriteResult:
     """`cells`（{"G12": 値, …}）をシートへ書く。書いたセルの数（`WriteResult`）を返す。値が "" か None ならそのセルを空にする。
 
@@ -356,10 +370,7 @@ def write_cells(path, sheet: str, cells: dict, *, formulas: bool = False, number
     if is_locked(p):
         raise BookLocked(f"{p.name} は Excel などが開いている")
 
-    fd, tmp_name = tempfile.mkstemp(prefix=p.stem + ".", suffix=".tmp", dir=str(p.parent))
-    os.close(fd)
-    tmp = Path(tmp_name)
-    try:
+    with replacing_book(p) as tmp:
         with zipfile.ZipFile(p) as zi:
             part, sheet_id = _find_sheet(zi, sheet)
             new_xml, formula_refs = _patch_sheet(zi.read(part).decode("utf-8"), cellmap)
@@ -398,18 +409,4 @@ def write_cells(path, sheet: str, cells: dict, *, formulas: bool = False, number
                     ni.create_system = info.create_system
                     ni.flag_bits = info.flag_bits & 0x800
                     zo.writestr(ni, data)
-        try:
-            shutil.copymode(p, tmp)
-        except OSError:
-            pass
-        try:
-            os.replace(tmp, p)
-        except PermissionError as e:
-            raise BookLocked(f"{p.name} を置き換えられない（Excel などが開いている）") from e
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                log.warning("一時ファイルを消せなかった: %s", tmp)
     return WriteResult(len(cellmap), formula_list)

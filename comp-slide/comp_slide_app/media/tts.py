@@ -4,8 +4,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
-import secrets
 import struct
 import wave
 from dataclasses import asdict, dataclass
@@ -13,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from comp_sdk.files import write_json
+from comp_sdk.files import replacing, write_json
 
 from .glossary import load_glossary
 from .reading import build_reading
@@ -250,9 +248,7 @@ def _write_mock_wav(out_path: Path, text: str, rate: int) -> float:
     freq = 220.0 + (sum(ord(c) for c in text) % 220)
     amplitude = 1200  # 控えめな静穏トーン
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out_path.with_name(f".{out_path.name}.{secrets.token_hex(4)}.tmp")
-    try:
+    with replacing(out_path) as tmp:
         with wave.open(str(tmp), "wb") as wf:
             wf.setnchannels(1)
             wf.setsampwidth(2)
@@ -269,13 +265,6 @@ def _write_mock_wav(out_path: Path, text: str, rate: int) -> float:
                 sample = int(amplitude * env * math.sin(two_pi_f * i))
                 struct.pack_into("<h", frames, i * 2, sample)
             wf.writeframes(bytes(frames))
-        os.replace(tmp, out_path)
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
     return duration
 
 
@@ -283,20 +272,11 @@ async def _synthesize_edge_mp3(out_path: Path, text: str, settings: VoiceSetting
     """`edge-tts` で MP3 を生成し、推定/実測尺（秒）を返す。"""
     import edge_tts
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out_path.with_name(f".{out_path.name}.{secrets.token_hex(4)}.tmp")
     rate_str = f"{settings.rate:+d}%"
     pitch_str = f"{settings.pitch:+d}Hz"
-    try:
+    with replacing(out_path) as tmp:
         comm = edge_tts.Communicate(text, voice=settings.voice, rate=rate_str, pitch=pitch_str)
         await comm.save(str(tmp))
-        os.replace(tmp, out_path)
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
 
     size = out_path.stat().st_size if out_path.is_file() else 0
     if size >= 1200:

@@ -108,7 +108,7 @@ async def _replace_pptx(app: App, src: Path, pptx_path: Path) -> Path | None:
     try:
         with app.artifacts.writing(pptx_path):
             return await asyncio.to_thread(work)
-    except (fileio.SaveBlocked, fileio.SaveFailed, OSError) as exc:
+    except OSError as exc:
         raise ToolRefused(f"PPTX を入れ替えられませんでした: {exc}") from None
 
 
@@ -182,8 +182,10 @@ async def _build_from_storyboard_impl(
         font=use_font,
     )
     images_dir = app.data_dir / "images"
-    previous = await asyncio.to_thread(fileio.keep_generation, pptx_path) if replace else None
+    previous: Path | None = None
     try:
+        if replace:
+            previous = await asyncio.to_thread(fileio.keep_generation, pptx_path)
         with app.artifacts.writing(pptx_path):
             applied_info = await asyncio.to_thread(
                 apply_deck_operations,

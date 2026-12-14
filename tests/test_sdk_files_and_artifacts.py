@@ -152,3 +152,29 @@ def test_export_target(tmp_path):
 ])
 def test_safe_stem(name, stem):
     assert files.safe_stem(name, "deck") == stem
+
+
+def test_replacing_changes_nothing_when_the_block_fails(tmp_path):
+    target = tmp_path / "one" / "a.bin"
+    target.parent.mkdir()
+    target.write_bytes(b"old")
+    with pytest.raises(ValueError), files.replacing(target) as tmp:
+        tmp.write_bytes(b"half")
+        raise ValueError
+    assert target.read_bytes() == b"old" and [p.name for p in target.parent.iterdir()] == ["a.bin"]
+    with files.replacing(target) as tmp:
+        tmp.write_bytes(b"new")
+    assert target.read_bytes() == b"new" and [p.name for p in target.parent.iterdir()] == ["a.bin"]
+
+
+def test_keep_generation_keeps_the_newest_copies_of_that_file_only(tmp_path):
+    book, history = tmp_path / "表[1].xlsx", tmp_path / "history"
+    assert files.keep_generation(book, history, keep=2) is None and not history.exists()
+    history.mkdir()
+    (history / "別.xlsx").write_bytes(b"other")
+    copies = []
+    for n in range(4):
+        book.write_bytes(b"%d" % n)
+        copies.append(files.keep_generation(book, history, keep=2))
+    assert [c.read_bytes() for c in copies if c.is_file()] == [b"2", b"3"]
+    assert (history / "別.xlsx").is_file()
