@@ -1,6 +1,6 @@
 """レイアウトの型の辞書（SLD-57 後半・sprint slide-layout-patterns-20261020・D-2〜D-5）。
 
-辞書の本文は知識ファイル `knowledge/layout_patterns.md`（常識 `slide_craft.md` と同じく system に載せる。載せるのは `prompts`）。
+辞書の本文は専門知識の資料 `expertise/reference/layout_patterns.md`（AI は `comp_slide_materials` で読む）。
 ここは**葉モジュール**（ディスクの読みは import 時に 1 回だけ。LLM もデッキも触らない）で、次を持つ:
 
 - 辞書の本文（`PATTERNS_TEXT`）と id の一覧（`IDS`。見出し `### \\`<id>\\`` から機械で取り出す）
@@ -19,8 +19,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-KNOWLEDGE_DIR = Path(__file__).resolve().parent / "knowledge"
-LAYOUT_PATTERNS_FILE = KNOWLEDGE_DIR / "layout_patterns.md"
+LAYOUT_PATTERNS_FILE = Path(__file__).resolve().parents[1] / "expertise" / "reference" / "layout_patterns.md"
 
 CODE_UNKNOWN = "layout_unknown"
 CODE_MISMATCH = "layout_mismatch"

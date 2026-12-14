@@ -555,20 +555,6 @@ def render_for_llm(doc: Doc, focus: str = "") -> str:
     return "\n".join(lines)
 
 
-OPS_DOC = """盤（ホワイトボード）の操作 op:
-- トップ項目の更新: {"action": "set", "key": "title"|"goal"|"audience"|"style", "value": ...}
-- ストーリーボード一括設定: {"action": "sb_set", "storyboard": [{"role": "cover"|"section"|"summary"|"body"|"wrapup"|"next", "title": "...", "points": ["..."], "visual": "...", "script": "..."}]}
-- カード追加: {"action": "sb_add", "card": {"role": "body", "title": "...", "points": [...], "visual": "...", "script": "..."}, "index": 1}
-- カード更新: {"action": "sb_update", "sb_id": "sb_xxxx", "patch": {"title": "...", "points": [...]}}
-- カード削除: {"action": "sb_delete", "sb_id": "sb_xxxx"}
-- カード移動: {"action": "sb_move", "sb_id": "sb_xxxx", "to_index": 0}
-
-## Dual-Lane 編集ガイド
-- **自由制作レーン（新規作成・大幅リデザイン推奨）**: 親エージェントが素の python-pptx や図版生成で自由に `.pptx` を直接作成／上書きし、`comp_slide_deck(action="sync")`（または `source_path` 指定）で共有 GUI 反映＋PNG プレビュー描画＋品質検査を一括実行する。
-- **安全差分レーン（既存資料・人間手直し後の微修正）**: `comp_slide_deck(action="operations")` で保護要素を守りながら差分編集する。
-- `build_from_storyboard` は超速ラフ下書き用の任意オプション。視覚確認・品質検査は `comp_slide_preview` を使用。"""
-
-
 # ---------------------------------------------------------------------------
 # PPTX 同期・プレビュー連携
 # ---------------------------------------------------------------------------

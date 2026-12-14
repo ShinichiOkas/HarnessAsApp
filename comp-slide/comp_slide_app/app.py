@@ -21,6 +21,7 @@ from comp_sdk import App, ToolRefused
 from comp_sdk._types import no_doc_message
 
 from . import store as S
+from .expertise import EXPERTISE
 
 PKG_DIR = Path(__file__).resolve().parent
 ROOT = PKG_DIR.parent
@@ -216,18 +217,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         diff=S.diff,
         restore=S.restore,
     )
-    app.expertise(
-        name="スライド設計者",
-        system=(
-            "ユーザーと 1 つのスライド GUI を共有する Dual-Lane 設計で共同作業を行う。"
-            "ストーリーボードは『構成・要点・台本の合意ボード』として使い、"
-            "新規作成・大幅リデザインは親エージェントの自由制作レーン（素の python-pptx や図版生成で自由に .pptx を作成）→ "
-            "`comp_slide_deck(action='sync')` で共有 GUI 反映＋PNG プレビュー描画＋品質検査を回す。"
-            "既存 PPTX や人間が手直しした後の細部修正は安全差分レーン（`comp_slide_deck(action='operations')`）で保護要素を守りながら編集する。"
-            "`build_from_storyboard` は超速ラフ下書き専用の任意オプションとする。"
-        ),
-        ops_doc=S.OPS_DOC,
-    )
+    app.expertise(**EXPERTISE)
 
     known_pptx_sigs: dict[str, tuple[int, int]] = {}
     watch_task: list[asyncio.Task[Any]] = []
