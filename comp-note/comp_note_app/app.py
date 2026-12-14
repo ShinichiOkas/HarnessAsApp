@@ -10,7 +10,6 @@ GUI 専用ツール 2 本（`comp_note_export_dialog`・`comp_note_exclude`）�
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -23,38 +22,18 @@ from .tools import register_tools
 
 PKG_DIR = Path(__file__).resolve().parent
 ROOT = PKG_DIR.parent  # comp_app.json のあるフォルダ（web/ もここ）
-logger = logging.getLogger("comp_note.app")
 
 #: 盤の文書の形の名前
 FORMAT_NAME = "comp-note/1"
 #: 通常起動の住み家 = `app.data_dir / "docs"`
 SCRATCHPAD = "docs"
-#: 初期起動時に文書が 0 件のときに作る文書名
+#: 住み家に文書が 0 件のとき、最初に使われた時点で SDK が作る文書名
 FIRST_DOC_NAME = "無題"
 
 
 def wire_whiteboard(app: App) -> object:
     """盤を持つ（Markdown の盤の型のフックを全部渡す）。返りは盤（`app.board`）。"""
-    return app.whiteboard(**MB.whiteboard_kwargs(format=FORMAT_NAME, scratchpad=SCRATCHPAD))
-
-
-async def _ensure_initial_doc(app: App) -> None:
-    """起動時に文書が開いておらず、住み家に文書が 0 件なら初期文書を作成して開く。"""
-    if app.board is None or app.home is None:
-        return
-    if app.board.snapshot() is not None:
-        return
-    try:
-        docs = await app.home.list_docs()
-        if isinstance(docs, list) and len(docs) > 0:
-            return
-    except Exception:  # noqa: BLE001
-        return
-    res = await app.home.new_doc(FIRST_DOC_NAME, by="human")
-    if getattr(res, "ok", True) is False:
-        logger.warning("cannot create initial document: %s", getattr(res, "message", res))
-    else:
-        logger.info("created initial document %r", FIRST_DOC_NAME)
+    return app.whiteboard(**MB.whiteboard_kwargs(format=FORMAT_NAME, scratchpad=SCRATCHPAD), first_doc=FIRST_DOC_NAME)
 
 
 def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None) -> App:
@@ -66,10 +45,6 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
     app.expertise(**EXPERTISE_KWARGS)
     rag = RagEngine(app.data_dir)
     register_tools(app, rag=rag)
-
-    @app.on_start
-    async def _on_start() -> None:
-        await _ensure_initial_doc(app)
 
     @app.on_stop
     async def _on_stop() -> None:

@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger("comp_note.tree")
+logger = logging.getLogger(__name__)
 
 MAX_DEPTH = 5
 MAX_ENTRIES = 2000

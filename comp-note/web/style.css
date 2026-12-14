@@ -1,27 +1,8 @@
 /* style.css — comp-note の頁の部品。
  * 区画・ボタン・帯・会話の見た目は殻（comp-scribe.css の .ms-*）とトークン（comp-tokens.css）。
- * ここは盤の面（帯・段落・直接編集の欄）・引用の札・会話のモードの行と構成の欄・回答の出典カード・
+ * 盤の面（帯・段落・直接編集の欄）はキットの comp-md-editor.css（.mde-*）。
+ * ここは引用の札・会話のモードの行と構成の欄・回答の出典カード・
  * 左「📎 資料」内のソースフォルダの木だけ。色はどれもトークン（直値を書かない）。殻の外に当てない（.ms-shell の下だけ）。 */
-
-/* 盤の面（成果物） */
-.ms-shell .nn-face { display: flex; flex-direction: column; }
-.ms-shell .nn-bar {
-    position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    padding: 8px 12px 8px 132px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12px;
-}
-.ms-shell .nn-bar-title { font-weight: 700; color: var(--ink); white-space: nowrap; }
-.ms-shell .nn-grow { flex: 1; }
-.ms-shell .nn-count { color: var(--muted); white-space: nowrap; }
-.ms-shell .nn-toggle { white-space: nowrap; }
-.ms-shell .nn-doc { flex: 1; padding: 20px 32px 64px; color: var(--ink); line-height: 1.8; font-size: 14px; }
-.ms-shell .nn-para { border-radius: 6px; outline: 2px dashed transparent; outline-offset: 4px; transition: outline-color .3s; }
-.ms-shell .nn-para.nn-hl { outline-color: var(--ext); }
-.ms-shell .nn-empty { color: var(--muted); font-style: italic; }
-.ms-shell .nn-editor {
-    flex: 1; min-height: 300px; margin: 12px; padding: 12px; resize: none; border: 1px solid var(--line); border-radius: 8px;
-    background: var(--input-bg); color: var(--ink); font: 13px/1.7 var(--font-mono);
-}
-.ms-shell .nn-editor[hidden], .ms-shell .nn-doc[hidden] { display: none; }
 
 /* 引用の札（[source: 出どころ#段落]） */
 .ms-shell .nn-cite {
@@ -58,9 +39,6 @@
 .ms-shell .nn-src:hover { border-color: var(--accent); }
 .ms-shell .nn-src-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-shell .nn-src-go { color: var(--accent); white-space: nowrap; }
-
-/* 殻の外に置くもの: キットが無いときの理由の文 */
-.nn-fatal { margin: 24px; color: var(--err-strong, currentColor); font: 14px/1.6 sans-serif; }
 
 /* 左「📎 資料」の中のソースのフォルダの木（web/sources.js）。木そのものはキットの .workspace-tree-panel（差分だけ）。 */
 .ms-shell .nn-sources { padding: 0 0 6px; }

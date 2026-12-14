@@ -21,7 +21,7 @@ from . import tree
 from .rag import RagEngine
 from .tree import TreeError, norm_key
 
-logger = logging.getLogger("comp_note.sources")
+logger = logging.getLogger(__name__)
 
 OPEN_TIMEOUT = 30.0
 #: OS の既定アプリで開かない拡張子（実行可能ファイル等）

@@ -21,7 +21,7 @@ __all__ = [
     "save_image_max_edge",
 ]
 
-logger = logging.getLogger("comp_write.config")
+logger = logging.getLogger(__name__)
 
 DEFAULT_IMAGE_MAX_EDGE = 1600
 _SETTINGS_FILENAME = "settings.json"

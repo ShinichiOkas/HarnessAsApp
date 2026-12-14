@@ -109,18 +109,7 @@
         }
     }
 
-    function mk(tag, attrs, kids) {
-        var el = document.createElement(tag);
-        Object.keys(attrs || {}).forEach(function (k) {
-            var v = attrs[k];
-            if (v === undefined || v === null || v === false) return;
-            if (k === 'class') el.className = v;
-            else if (k === 'text') el.textContent = v;
-            else el.setAttribute(k, v === true ? '' : String(v));
-        });
-        (kids || []).forEach(function (c) { if (c) el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
-        return el;
-    }
+    function mk(tag, attrs, kids) { return global.CompDom.el(tag, attrs, kids); }
 
     var Sx = {
         POLL_MS: 2000, HOVER_DELAY_MS: 250,

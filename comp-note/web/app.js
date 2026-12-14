@@ -12,14 +12,19 @@
  * 引用: `[source: 出どころ#段落]` を Markdown 描画後のテキストノードでクリック可能な札に差し替える
  * （`data-source`・`data-para`。出どころの題は資料の一覧から引く。資料の id でなければパスの末尾）。
  *
- * 頁は op を送り、返りの版で描き直す（JS で op を当てない）。直接編集の確定は欄を離れた・プレビューへ戻したとき
- * 最小段落差分の 1 つの op で送る。編集中は CompScribe.busy(true) を立て、確定の返りで下ろす。
+ * 盤の面（プレビュー ⇔ 直接編集）と書き出しは UI キットの CompMdEditor（comp-md-editor.js）。この頁は引用の札と言い回しを足す。
  */
 (function (global) {
     'use strict';
 
+    if (!global.CompScribe || !global.CompMdEditor) {
+        document.body.textContent = 'UI キットが読み込まれていません。comp-note を起動して開いてください。';
+        console.error('[comp-note] degraded: the UI kit is missing');
+        return;
+    }
+
     var LOG = '[comp-note]';
-    var KEY = 'para:';
+    var mk = global.CompDom.el;
     var CITATION_RE = /\[source:[ \t]*([^\]\n#\s][^\]\n]*?)#(\d+)\]/g;
     var MODES = [
         { key: 'qa', label: '質問' },
@@ -33,99 +38,29 @@
     var FOCUS_MS = 2000;
 
     var st = {
-        doc: null, revision: -1, readonly: false, viewing: null, meta: null,
-        editing: false, dirty: false, committing: false, highlighted: [], lastOps: null,
         prefix: null,
         mode: DEFAULT_MODE, faqBusy: false,
         materials: [], matLoading: null, matAt: 0,
     };
     var ui = {};
-
-    function mk(tag, attrs, kids) {
-        var el = document.createElement(tag);
-        Object.keys(attrs || {}).forEach(function (k) {
-            var v = attrs[k];
-            if (v === undefined || v === null || v === false) return;
-            if (k === 'class') el.className = v;
-            else if (k === 'text') el.textContent = v;
-            else el.setAttribute(k, v === true ? '' : String(v));
-        });
-        (kids || []).forEach(function (c) { if (c) el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
-        return el;
-    }
+    var editor = global.CompMdEditor.create({
+        title: '📄 成果物',
+        toggleTitle: '直接編集 / プレビュー',
+        placeholder: '# 成果物...',
+        empty: 'まだ何も書かれていません。会話で質問・要約・レポートを頼むか、「✏️ 直接編集」で書き始めてください。',
+        defaultName: 'note',
+        onParagraph: function (para) { needTitles(citeify(para)); },
+        exportTool: 'comp_note_export_dialog',
+        exported: function (r, path) { return '成果物を書き出しました: ' + path; },
+    });
 
     function say(text, kind) {
-        if (global.CompScribe && CompScribe.say) CompScribe.say(text, kind);
+        CompScribe.say(text, kind);
     }
 
     // 共通のツール（`<prefix>_docs`・`_materials`・`_say`）を呼ぶ。接頭辞は app.json の tool_prefix（殻と同じ）
     function common(tool, args) {
-        var cc = global.CompClient;
-        if (!cc || typeof cc.callTool !== 'function') return Promise.reject(new Error('UI キットがありません（comp-note を起動して開いてください）'));
-        return cc.callTool((st.prefix || 'comp_note') + '_' + tool, args || {});
-    }
-
-    function appTool(name, args) {
-        var cc = global.CompClient;
-        if (!cc || typeof cc.callTool !== 'function') return Promise.reject(new Error('UI キットがありません（comp-note を起動して開いてください）'));
-        return cc.callTool(name, args || {});
-    }
-
-    // ------------------------------------------------------------ 盤の本文（ブロック結合）
-    function blocksOf(doc) { return (doc && Array.isArray(doc.blocks)) ? doc.blocks : []; }
-
-    function textOf(doc) {
-        var bs = blocksOf(doc);
-        var s = (doc && doc.lead) || '';
-        bs.forEach(function (b, i) { s += b.text + (i < bs.length - 1 ? (b.sep || '\n\n') : ''); });
-        return s + ((doc && doc.tail) || '');
-    }
-
-    function spansOf(doc) {
-        var bs = blocksOf(doc), at = ((doc && doc.lead) || '').length, out = [];
-        bs.forEach(function (b, i) {
-            out.push({ id: b.id, start: at, end: at + b.text.length });
-            at += b.text.length + (i < bs.length - 1 ? (b.sep || '\n\n').length : 0);
-        });
-        return out;
-    }
-
-    function stripBlank(s) {
-        return String(s).replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
-    }
-
-    var AFTER_BOUNDARY = /^(?:[ \t]*\n){2}|^\s*$/;
-    var BEFORE_BOUNDARY = /(?:\n[ \t]*\n)$|^\s*$/;
-
-    /* 編集の欄の本文 `text` を、描いた盤 `doc` に対する最小範囲の 1 つの op にする。変わっていなければ null。 */
-    function opFor(doc, text) {
-        var old = textOf(doc), neu = String(text).replace(/\r\n?/g, '\n');
-        if (old === neu) return null;
-        var spans = spansOf(doc), n = spans.length;
-        var lo = old.length, ln = neu.length, p = 0, q = 0;
-        while (p < lo && p < ln && old.charCodeAt(p) === neu.charCodeAt(p)) p++;
-        while (q < lo - p && q < ln - p && old.charCodeAt(lo - 1 - q) === neu.charCodeAt(ln - 1 - q)) q++;
-        var delta = ln - lo;
-        var F = 0;
-        while (F < n && spans[F].end <= p && AFTER_BOUNDARY.test(neu.slice(spans[F].end))) F++;
-        var B = 0;
-        while (B < n - F) {
-            var sp = spans[n - 1 - B];
-            if (sp.start >= lo - q && BEFORE_BOUNDARY.test(neu.slice(0, sp.start + delta))) B++;
-            else break;
-        }
-        var from = F > 0 ? spans[F - 1].end : 0;
-        var to = B > 0 ? spans[n - B].start + delta : ln;
-        var mid = stripBlank(neu.slice(from, Math.max(from, to)));
-        if (F + B >= n) {
-            if (!mid) return null;
-            if (F > 0) return { action: 'insert', after: spans[F - 1].id, text: mid };
-            if (n > 0) return { action: 'insert', before: spans[0].id, text: mid };
-            return { action: 'insert', text: mid };
-        }
-        var op = { action: 'replace', id: spans[F].id, text: mid };
-        if (n - B - 1 > F) op.to = spans[n - B - 1].id;
-        return op;
+        return CompClient.callTool((st.prefix || 'comp_note') + '_' + tool, args || {});
     }
 
     // ------------------------------------------------------------ 資料の一覧（引用の題を引く）
@@ -248,165 +183,23 @@
     }
 
     // ------------------------------------------------------------ 盤の面（成果物）
-    function buildFace(el) {
-        if (ui.face === el) return;
-        ui.face = el;
-        el.classList.add('nn-face');
-        ui.chip = mk('span', { class: 'ms-chip ok nn-sync', text: '同期済み' });
-        ui.count = mk('span', { class: 'nn-count' });
-        ui.toggle = mk('button', { class: 'ms-btn nn-toggle', type: 'button', 'data-act': 'toggle-edit', text: '✏️ 直接編集', title: '直接編集 / プレビュー' });
-        ui.bar = mk('div', { class: 'nn-bar' }, [
-            mk('span', { class: 'nn-bar-title', text: '📄 成果物' }), ui.chip, mk('span', { class: 'nn-grow' }), ui.count, ui.toggle,
-        ]);
-        ui.preview = mk('article', { class: 'nn-doc markdown-body' });
-        ui.editor = mk('textarea', { class: 'nn-editor', spellcheck: 'false', placeholder: '# 成果物...', hidden: true });
-        el.appendChild(ui.bar);
-        el.appendChild(ui.preview);
-        el.appendChild(ui.editor);
-        ui.toggle.addEventListener('click', toggleEdit);
-        ui.editor.addEventListener('input', markDirty);
-        ui.editor.addEventListener('blur', function () { if (st.dirty) commit(); });
-    }
-
-    function markDirty() {
-        if (!st.dirty) { st.dirty = true; CompScribe.busy(true); }
-        paintChip();
-    }
-
-    function paintChip() {
-        if (!ui.chip) return;
-        var t, cls;
-        if (st.viewing !== null) { t = '過去の版（rev ' + st.viewing + '）'; cls = 'info'; }
-        else if (st.readonly) { t = '読み取りだけ'; cls = 'warn'; }
-        else if (st.committing) { t = '送っています…'; cls = 'info'; }
-        else if (st.dirty) { t = '編集中（欄を離れると送ります）'; cls = 'warn'; }
-        else { t = '同期済み'; cls = 'ok'; }
-        ui.chip.textContent = t;
-        ui.chip.className = 'ms-chip nn-sync ' + cls;
-        var locked = st.readonly || st.viewing !== null;
-        ui.toggle.disabled = locked && !st.editing;
-        ui.editor.readOnly = locked;
-    }
-
-    function paintCount(doc) {
-        var t = textOf(doc);
-        ui.count.textContent = '段落 ' + blocksOf(doc).length + '・約 ' + t.replace(/\s/g, '').length.toLocaleString() + ' 字';
-    }
-
-    function paintPreview(doc) {
-        var box = ui.preview;
-        box.textContent = '';
-        var bs = blocksOf(doc), found = [];
-        if (!bs.length) {
-            box.appendChild(mk('p', { class: 'nn-empty', text: 'まだ何も書かれていません。会話で質問・要約・レポートを頼むか、「✏️ 直接編集」で書き始めてください。' }));
-            return;
-        }
-        bs.forEach(function (b) {
-            var para = mk('div', { class: 'nn-para', 'data-key': KEY + b.id });
-            var html = (typeof CompMd === 'undefined') ? null : CompMd.render(b.text);
-            if (html === null) para.textContent = b.text; else para.innerHTML = html;
-            found = found.concat(citeify(para));
-            if (st.highlighted.indexOf(KEY + b.id) >= 0) para.classList.add('nn-hl');
-            box.appendChild(para);
-        });
-        needTitles(found);
-    }
-
     function render(el, doc, changes, opts) {
-        opts = opts || {};
-        buildFace(el);
-        var prevDocId = st.meta && st.meta.id;
-        st.doc = doc;
-        st.revision = opts.revision;
-        st.readonly = !!opts.readonly;
-        st.viewing = opts.viewing === true ? opts.revision : null;
-        st.meta = opts.doc || st.meta;
-        var nextDocId = st.meta && st.meta.id;
-        if (nextDocId && nextDocId !== prevDocId) {
+        var before = editor.state.meta, now = (opts && opts.doc) || before;
+        if (now && now.id && now.id !== (before && before.id)) {
             loadMaterials(true);
-            if (global.compNoteSources && typeof global.compNoteSources.loadExcludes === 'function') {
-                global.compNoteSources.loadExcludes();
-            }
+            if (global.compNoteSources) global.compNoteSources.loadExcludes();
         }
-        paintPreview(doc);
-        paintCount(doc);
-        // 欄を出していて手が無ければ、欄も今の盤に合わせる（手の途中は殻が描き直しを溜めるのでここへ来ない）
-        if (st.editing && !st.dirty) {
-            var pos = ui.editor.selectionStart;
-            ui.editor.value = textOf(doc);
-            try { ui.editor.selectionStart = ui.editor.selectionEnd = Math.min(pos, ui.editor.value.length); } catch (e) { /* 見えていない */ }
-        }
-        paintChip();
+        editor.render(el, doc, changes, opts);
         paintModes();
-    }
-
-    function highlight(keys) {
-        st.highlighted = (keys || []).filter(function (k) { return String(k).indexOf(KEY) === 0; });
-        if (!ui.preview) return;
-        Array.prototype.forEach.call(ui.preview.querySelectorAll('.nn-para'), function (p) {
-            p.classList.toggle('nn-hl', st.highlighted.indexOf(p.getAttribute('data-key')) >= 0);
-        });
-    }
-
-    // ------------------------------------------------------------ 直接編集と送る
-    function send(ops) {
-        st.lastOps = ops;
-        return CompScribe.write(ops).then(function (r) {
-            if (!r || r.ok === false) console.info(LOG + ' write was not applied: ' + ((r && (r.code || r.message)) || 'unknown'));
-            return r;
-        });
-    }
-
-    function commit() {
-        if (!st.dirty || st.committing) return Promise.resolve(null);
-        var op = opFor(st.doc, ui.editor.value);
-        if (!op) { st.dirty = false; CompScribe.busy(false); paintChip(); return Promise.resolve(null); }
-        st.committing = true;
-        paintChip();
-        st.dirty = false;
-        return send([op]).then(function (r) {
-            st.committing = false;
-            if (!st.dirty) CompScribe.busy(false);
-            paintChip();
-            return r;
-        }, function (e) {
-            st.committing = false;
-            if (!st.dirty) CompScribe.busy(false);
-            say('送れませんでした（' + e.message + '）', 'err');
-            paintChip();
-        });
-    }
-
-    function toggleEdit() {
-        if (!st.editing) {
-            if (st.readonly || st.viewing !== null) return Promise.resolve(null);
-            st.editing = true;
-            ui.editor.value = textOf(st.doc);
-            ui.editor.hidden = false;
-            ui.preview.hidden = true;
-            ui.toggle.textContent = '👁 プレビュー';
-            ui.toggle.classList.add('primary');
-            ui.editor.focus();
-            paintChip();
-            return Promise.resolve(null);
-        }
-        var p = commit();
-        st.editing = false;
-        ui.editor.hidden = true;
-        ui.preview.hidden = false;
-        ui.toggle.textContent = '✏️ 直接編集';
-        ui.toggle.classList.remove('primary');
-        paintChip();
-        return p;
     }
 
     // 回答を成果物の末尾へ（人の手の insert。返りの版で殻が描き直す）
     function addToBoard(text) {
-        if (!st.doc) { say('文書が開いていません。', 'warn'); return Promise.resolve(null); }
-        if (st.readonly || st.viewing !== null) { say('読み取りだけの間は成果物に足せません。', 'warn'); return Promise.resolve(null); }
-        var t = stripBlank(text || '');
+        if (!editor.state.doc) { say('文書が開いていません。', 'warn'); return Promise.resolve(null); }
+        if (editor.locked()) { say('読み取りだけの間は成果物に足せません。', 'warn'); return Promise.resolve(null); }
+        var t = CompMdEditor.stripBlank(text || '');
         if (!t) return Promise.resolve(null);
-        return send([{ action: 'insert', text: t }]).then(function (r) {
+        return editor.send([{ action: 'insert', text: t }]).then(function (r) {
             if (r && r.ok) say('回答を成果物に足しました（rev ' + r.revision + '）。', 'ok');
             return r;
         });
@@ -445,7 +238,7 @@
                 ui.modeBtns[k].classList.toggle('on', st.mode === k);
                 ui.modeBtns[k].setAttribute('aria-pressed', st.mode === k ? 'true' : 'false');
             });
-            ui.faqBtn.disabled = st.faqBusy || !st.doc;
+            ui.faqBtn.disabled = st.faqBusy || !editor.state.doc;
             ui.faqBtn.textContent = st.faqBusy ? 'FAQ を依頼中…' : 'FAQ をつくる';
             ui.reportBar.hidden = st.mode !== 'report';
         }
@@ -477,7 +270,7 @@
     /* 「FAQ をつくる」: モード情報（FAQ）・除外ファイル情報を添えてチャット送信する。 */
     function makeFaq() {
         if (st.faqBusy) return Promise.resolve(null);
-        if (!st.doc) { say('文書が開いていないので頼めません。先に開くか作ってください。', 'warn'); return Promise.resolve(null); }
+        if (!editor.state.doc) { say('文書が開いていないので頼めません。先に開くか作ってください。', 'warn'); return Promise.resolve(null); }
         st.faqBusy = true;
         paintModes();
         var msg = composeOutgoing(FAQ_PROMPT, FAQ_MODE);
@@ -487,8 +280,7 @@
             if (r && r.ok === false) {
                 say(r.message || 'FAQ を頼めませんでした。', 'warn');
             } else {
-                var shell = global.CompScribe && CompScribe._internals && CompScribe._internals.shell && CompScribe._internals.shell();
-                if (shell && typeof shell.refresh === 'function') shell.refresh(false);
+                CompScribe.refresh();
             }
             return r;
         }, function (e) {
@@ -525,34 +317,9 @@
         col.appendChild(under);
     }
 
-    // ------------------------------------------------------------ メニュー（書き出し・コピー）
-    var MD_FILE_TYPES = ['Markdown files (*.md)', 'All files (*.*)'];
-
-    function runExport(path) {
-        return appTool('comp_note_export_dialog', { path: path || '' }).then(function (r) {
-            if (r && r.ok) say('成果物を書き出しました: ' + (r.file_path || r.path || ''), 'ok');
-            else say((r && (r.error || r.message)) || '書き出せませんでした。', 'warn');
-            return r;
-        });
-    }
-
-    function exportDoc() {
-        var cc = global.CompClient;
-        var name = ((st.meta && st.meta.name) || 'note').replace(/\.md$/i, '') + '.md';
-        var pick = (cc && cc.dialog)
-            ? cc.dialog('save', { save_filename: name, file_types: MD_FILE_TYPES })
-            : Promise.resolve({ status: 'no_dialog' });
-        return pick.then(function (picked) {
-            if (picked && picked.status === 'ok' && picked.path) return runExport(picked.path);
-            if (picked && (picked.status === 'cancel' || picked.status === 'cancelled')) return null;
-            var input = global.prompt('書き出し先パスを入力してください（空のまま OK で exports/' + name + ' へ書き出します）', '');
-            if (input === null) return null;
-            return runExport(String(input).trim());
-        }).catch(function (e) { console.error(LOG + ' export failed', e); say('書き出しに失敗しました（' + e.message + '）', 'err'); });
-    }
-
+    // ------------------------------------------------------------ メニュー（コピー）
     function copyDoc() {
-        var text = textOf(st.doc);
+        var text = editor.text();
         var fallback = function () {
             try {
                 var ta = mk('textarea', { style: 'position:fixed;left:-9999px;top:0' });
@@ -582,27 +349,21 @@
 
     // ------------------------------------------------------------ 起動
     function start() {
-        if (!global.CompScribe) {
-            document.body.appendChild(mk('p', { class: 'nn-fatal', text: '殻（comp-scribe.js）が読み込まれていません。comp-note を起動して開いてください。' }));
-            console.error(LOG + ' degraded: CompScribe is missing');
-            return;
-        }
-        var cc = global.CompClient;
-        Promise.resolve(cc && cc.ready).then(function (app) {
+        Promise.resolve(CompClient.ready).then(function (app) {
             st.prefix = (app && (app.tool_prefix || (app.scribe && app.scribe.prefix))) || 'comp_note';
         }, function () { st.prefix = 'comp_note'; });
         CompScribe.mount({
             layout: 'document',
             agentLabel: '資料の専門家',
             render: render,
-            highlight: highlight,
+            highlight: editor.highlight,
             chatCopy: true,
             left: function (el) { if (global.compNoteSources) global.compNoteSources.mount(el); },
             chatTools: mountChatTools,
             beforeSend: beforeSend,
             chatDecorate: decorateChat,
             menu: [
-                { label: 'Markdown で書き出し…', sub: 'ファイル保存（.md）', needsDoc: true, run: exportDoc },
+                { label: 'Markdown で書き出し…', sub: 'ファイル保存（.md）', needsDoc: true, run: editor.exportDoc },
                 { label: 'クリップボードへコピー', sub: 'Markdown', needsDoc: true, run: copyDoc },
             ],
         }).then(function () {
@@ -620,27 +381,27 @@
     global.compNotePage = {
         // 試験と調べ物のための口（頁の動きには使わない）
         state: function () {
-            return { revision: st.revision, readonly: st.readonly, viewing: st.viewing, editing: st.editing, dirty: st.dirty,
-                     committing: st.committing, highlighted: st.highlighted.slice(), lastOps: st.lastOps, text: textOf(st.doc),
-                     mode: st.mode, faqBusy: st.faqBusy, prefix: st.prefix,
-                     materials: st.materials.map(function (m) { return m.id; }) };
+            return Object.assign(editor.snapshot(), {
+                mode: st.mode, faqBusy: st.faqBusy, prefix: st.prefix,
+                materials: st.materials.map(function (m) { return m.id; }),
+            });
         },
         MODES: MODES.map(function (m) { return { key: m.key, label: m.label }; }),
         FAQ_MODE: FAQ_MODE,
         CITATION_RE: CITATION_RE.source,
-        opFor: opFor,
-        textOf: textOf,
+        opFor: CompMdEditor.opFor,
+        textOf: CompMdEditor.textOf,
         citeify: citeify,
         titleOf: titleOf,
-        toggleEdit: toggleEdit,
-        commit: commit,
+        toggleEdit: editor.toggleEdit,
+        commit: editor.commit,
         setMode: setMode,
         makeFaq: makeFaq,
         beforeSend: beforeSend,
         addToBoard: addToBoard,
         focusMaterial: focusMaterial,
         loadMaterials: function () { return loadMaterials(true); },
-        exportDoc: exportDoc,
+        exportDoc: editor.exportDoc,
         copyDoc: copyDoc,
     };
 

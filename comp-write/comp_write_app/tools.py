@@ -17,147 +17,34 @@ import base64
 import binascii
 import logging
 import mimetypes
-import os
 from pathlib import Path
 from typing import Any
 
 from comp_sdk import ToolRefused
-from comp_sdk import markdown_board as MB
+from comp_sdk.markdown_app import MarkdownFiles
 
 from . import config, images
 from .config import get_images_dir, get_settings_path
 from .portable_images import internalize
 
-logger = logging.getLogger("comp_write.tools")
+logger = logging.getLogger(__name__)
 
 #: 書き出しの中身の上限（画像を埋め込むと大きくなる。誤って巨大な物を書かない）
 EXPORT_MAX_BYTES = 200 * 1024 * 1024
-
-
-def _md_path(raw: str) -> Path:
-    p = Path(raw.strip())
-    return p if p.suffix.lower() == ".md" else p.with_suffix(".md")
 
 
 def _failed(error: str) -> dict[str, Any]:
     return {"ok": False, "error": error}
 
 
-def _build_embedded_bytes(text: str) -> bytes:
-    content = images.embed_as_data_uris(text)
-    data = content.encode("utf-8")
-    if len(data) > EXPORT_MAX_BYTES:
-        raise ToolRefused(f"書き出す中身が大きすぎます（{EXPORT_MAX_BYTES // (1024 * 1024)}MB まで）。")
-    return data
-
-
-def _write_bytes_atomic(target: Path, data: bytes) -> dict[str, Any]:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(target.name + ".tmp")
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, target)
-    except OSError as e:
-        logger.error("degraded: export to %s failed: %s", target, e)
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise ToolRefused(f"書き出せませんでした（{e}）。") from e
-    logger.info("exported the embedded document: %s (%d bytes)", target, len(data))
-    return {
-        "ok": True,
-        "status": "ok",
-        "file_path": str(target.absolute()),
-        "file_name": target.name,
-        "size": len(data),
-    }
-
-
-def export_to_path(path: str, text: str) -> dict[str, Any]:
-    """`text` の画像を base64 埋め込みして絶対パス `path` へ書き出す。断るときは `ToolRefused`。"""
-    if not isinstance(path, str) or not path.strip() or not os.path.isabs(path.strip()):
-        raise ToolRefused("書き出し先のパス（絶対パス）が要ります。")
-    target = _md_path(path)
-    data = _build_embedded_bytes(text)
-    return _write_bytes_atomic(target, data)
-
-
-async def _export_document(app: Any, path: str = "") -> dict[str, Any]:
-    """現在開いている文書を画像埋め込み単一 `.md` として書き出す。`path` が空なら住み家の `exports/<文書名>.md`。"""
-    board = app.board
-    if board is None:
-        raise ToolRefused("盤がまだ使えません（アプリの準備中です）。")
-    snap = board.snapshot()
-    if snap is None:
-        raise ToolRefused("文書が開いていません。comp_write_docs の open か new で開くか作ってください。")
-    text = MB.text_of(snap.doc)
-    cleaned = (path or "").strip()
-    if cleaned:
-        return await asyncio.to_thread(export_to_path, cleaned, text)
-    data = await asyncio.to_thread(_build_embedded_bytes, text)
-    home = app.home
-    if home is not None:
-        filename = f"{snap.name}.md"
-        target = await home.write_export(filename, data)
-        logger.info("exported the embedded document to home exports: %s (%d bytes)", target, len(data))
-        return {
-            "ok": True,
-            "status": "ok",
-            "file_path": str(target.absolute()),
-            "file_name": target.name,
-            "size": len(data),
-        }
-    fallback = Path(app.data_dir) / "exports" / f"{snap.name}.md"
-    return await asyncio.to_thread(_write_bytes_atomic, fallback, data)
-
-
-async def _sync_from_file(app: Any, source_path: str) -> dict[str, Any]:
-    """Dual-Lane: 外部 `.md` ファイルを読み込み、現在の盤面へ差分適用して GUI をライブ更新する。"""
-    cleaned = (source_path or "").strip().strip('"')
-    if not cleaned:
-        raise ToolRefused("sync には source_path（読み込む .md ファイルのパス）が必要です。")
-    src = Path(cleaned)
-    if not src.is_file():
-        raise ToolRefused(f"ファイルが見つかりません: {src}")
-    board = app.board
-    if board is None:
-        raise ToolRefused("盤がまだ使えません（アプリの準備中です）。")
-    snap = board.snapshot()
-    if snap is None:
-        raise ToolRefused("文書が開いていません。先に comp_write_docs の open か new で文書を開いてください。")
-    try:
-        raw = await asyncio.to_thread(src.read_bytes)
-        internal = internalize(raw, str(src))
-        new_doc, _how = await asyncio.to_thread(MB.from_file, internal)
-    except Exception as exc:  # noqa: BLE001
-        raise ToolRefused(f"外部ファイルを読めませんでした（{type(exc).__name__}: {exc}）。") from exc
-
-    ops = MB.diff(snap.doc, new_doc)
-    if not ops:
-        return {
-            "ok": True,
-            "changed": False,
-            "revision": snap.revision,
-            "source_path": str(src.resolve()),
-            "applied": 0,
-            "summary": "変更なし",
-        }
-    res = await board.apply(
-        ops,
-        snap.revision,
-        by="agent",
-        note=f"外部ファイルから同期: {src.name}",
-        on_conflict="drop",
-    )
-    out = res.to_json()
-    out["changed"] = bool(getattr(res, "applied", ()))
-    out["source_path"] = str(src.resolve())
-    return out
-
-
 def register_tools(app: Any) -> list[str]:
     """アプリ固有ツールを登録する。返りは登録したツール名のリスト。"""
+    files = MarkdownFiles(
+        app,
+        max_bytes=EXPORT_MAX_BYTES,
+        encode=images.embed_as_data_uris,
+        decode=lambda raw, src: internalize(raw, str(src)),
+    )
 
     async def max_edge() -> int:
         return await asyncio.to_thread(config.load_image_max_edge)
@@ -219,9 +106,9 @@ def register_tools(app: Any) -> list[str]:
         """
         act = (action or "export").strip().lower()
         if act == "export":
-            return await _export_document(app, path=path)
+            return await files.export(path)
         if act == "sync":
-            return await _sync_from_file(app, source_path=source_path)
+            return await files.sync(source_path)
         if act == "info":
             if max_edge and max_edge > 0:
                 try:
@@ -246,7 +133,7 @@ def register_tools(app: Any) -> list[str]:
         """GUI 文書メニューの「書き出し（画像埋め込み単一 .md）」から指定パス（空なら exports/<文書名>.md）へ書き出す。"""
         if caller != "human":
             raise ToolRefused("この操作は GUI からのみ実行できます。")
-        return await _export_document(app, path=path)
+        return await files.export(path)
 
     async def comp_write_settings(caller: str, image_max_edge: int | None = None) -> dict[str, Any]:
         """GUI 文書メニューの「設定を見る」から現在の `image_max_edge` と `images_dir` を取得・更新する。"""

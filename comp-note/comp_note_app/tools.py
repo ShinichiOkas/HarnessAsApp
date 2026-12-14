@@ -13,138 +13,19 @@ MCP 公開ツール合計: 共通 6 本（`docs`, `read`, `write`, `reply`, `lis
 from __future__ import annotations
 
 import asyncio
-import logging
-import os
 from pathlib import Path
 from typing import Any
 
 from comp_sdk import ToolRefused
-from comp_sdk import markdown_board as MB
+from comp_sdk.markdown_app import MarkdownFiles
 
 from .expertise import CITATION_RE, MODES, RULES_DIR
 from .rag import RagEngine
 from .sources import Sources, _fail
 from .tree import TreeError
 
-logger = logging.getLogger("comp_note.tools")
-
 #: 成果物 Markdown 書き出しの上限（20 MB）
 EXPORT_MAX_BYTES = 20 * 1024 * 1024
-
-
-def _md_path(raw: str) -> Path:
-    p = Path(raw.strip())
-    return p if p.suffix.lower() == ".md" else p.with_suffix(".md")
-
-
-def _write_bytes_atomic(target: Path, data: bytes) -> dict[str, Any]:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(target.name + ".tmp")
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, target)
-    except OSError as exc:
-        logger.error("degraded: export to %s failed: %s", target, exc)
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise ToolRefused(f"書き出せませんでした（{exc}）。") from exc
-    logger.info("exported markdown document: %s (%d bytes)", target, len(data))
-    return {
-        "ok": True,
-        "status": "ok",
-        "file_path": str(target.absolute()),
-        "file_name": target.name,
-        "size": len(data),
-    }
-
-
-def export_to_path(path: str, text: str) -> dict[str, Any]:
-    """`text` を絶対パス `path` へ UTF-8 Markdown として書き出す。断るときは `ToolRefused`。"""
-    if not isinstance(path, str) or not path.strip() or "\x00" in path or not os.path.isabs(path.strip()):
-        raise ToolRefused("書き出し先のパス（絶対パス）が要ります。")
-    target = _md_path(path)
-    if target.is_dir():
-        raise ToolRefused("書き出し先がフォルダです。ファイル名を指定してください。")
-    data = text.encode("utf-8")
-    if len(data) > EXPORT_MAX_BYTES:
-        raise ToolRefused(f"書き出す中身が大きすぎます（{EXPORT_MAX_BYTES // (1024 * 1024)}MB まで）。")
-    return _write_bytes_atomic(target, data)
-
-
-async def _export_document(app: Any, path: str = "") -> dict[str, Any]:
-    """現在開いている Markdown 成果物（末尾印なし）を書き出す。`path` が空なら住み家の `exports/<文書名>.md`。"""
-    board = app.board
-    if board is None:
-        raise ToolRefused("盤がまだ使えません（アプリの準備中です）。")
-    snap = board.snapshot()
-    if snap is None:
-        raise ToolRefused("文書が開いていません。comp_note_docs の open か new で開くか作ってください。")
-    text = MB.text_of(snap.doc)
-    cleaned = (path or "").strip()
-    if cleaned:
-        return await asyncio.to_thread(export_to_path, cleaned, text)
-    data = text.encode("utf-8")
-    if len(data) > EXPORT_MAX_BYTES:
-        raise ToolRefused(f"書き出す中身が大きすぎます（{EXPORT_MAX_BYTES // (1024 * 1024)}MB まで）。")
-    home = app.home
-    if home is not None:
-        filename = f"{snap.name}.md"
-        target = await home.write_export(filename, data)
-        logger.info("exported markdown document to home exports: %s (%d bytes)", target, len(data))
-        return {
-            "ok": True,
-            "status": "ok",
-            "file_path": str(target.absolute()),
-            "file_name": target.name,
-            "size": len(data),
-        }
-    fallback = Path(app.data_dir) / "exports" / f"{snap.name}.md"
-    return await asyncio.to_thread(_write_bytes_atomic, fallback, data)
-
-
-async def _sync_from_file(app: Any, source_path: str) -> dict[str, Any]:
-    """Dual-Lane: 外部 `.md` ファイルを読み込み、現在の盤面へ安全に差分反映（`MB.diff`）する。"""
-    cleaned = (source_path or "").strip().strip('"')
-    if not cleaned:
-        raise ToolRefused("sync には source_path（読み込む .md ファイルのパス）が必要です。")
-    src = Path(cleaned)
-    if not src.is_file():
-        raise ToolRefused(f"ファイルが見つかりません: {src}")
-    board = app.board
-    if board is None:
-        raise ToolRefused("盤がまだ使えません（アプリの準備中です）。")
-    snap = board.snapshot()
-    if snap is None:
-        raise ToolRefused("文書が開いていません。先に comp_note_docs の open か new で文書を開いてください。")
-    try:
-        raw = await asyncio.to_thread(src.read_bytes)
-        new_doc, _how = await asyncio.to_thread(MB.from_file, raw)
-    except Exception as exc:  # noqa: BLE001
-        raise ToolRefused(f"外部ファイルを読めませんでした（{type(exc).__name__}: {exc}）。") from exc
-
-    ops = MB.diff(snap.doc, new_doc)
-    if not ops:
-        return {
-            "ok": True,
-            "changed": False,
-            "revision": snap.revision,
-            "source_path": str(src.resolve()),
-            "applied": 0,
-            "summary": "変更なし",
-        }
-    res = await board.apply(
-        ops,
-        snap.revision,
-        by="agent",
-        note=f"外部ファイルから同期: {src.name}",
-        on_conflict="drop",
-    )
-    out = res.to_json()
-    out["changed"] = bool(getattr(res, "applied", ()))
-    out["source_path"] = str(src.resolve())
-    return out
 
 
 def _modes_info() -> dict[str, Any]:
@@ -165,6 +46,7 @@ def register_tools(app: Any, *, rag: RagEngine | None = None) -> list[str]:
     """アプリ固有ツール（MCP 2 本 + GUI 専用 2 本）を登録する。"""
     engine = rag or RagEngine(Path(app.data_dir))
     src = Sources(app, engine)
+    files = MarkdownFiles(app, max_bytes=EXPORT_MAX_BYTES)
 
     async def comp_note_sources(
         caller: str,
@@ -225,9 +107,9 @@ def register_tools(app: Any, *, rag: RagEngine | None = None) -> list[str]:
         """
         act = (action or "export").strip().lower()
         if act == "export":
-            return await _export_document(app, path=path)
+            return await files.export(path)
         if act == "sync":
-            return await _sync_from_file(app, source_path=source_path)
+            return await files.sync(source_path)
         if act == "modes":
             return await asyncio.to_thread(_modes_info)
         raise ToolRefused(f"未知の action です: {action!r}（export / sync / modes）")
@@ -236,7 +118,7 @@ def register_tools(app: Any, *, rag: RagEngine | None = None) -> list[str]:
         """GUI 文書メニュー「書き出し…」から開いている文書を Markdown ファイルへ書き出す。"""
         if caller != "human":
             raise ToolRefused("この操作は GUI からのみ実行できます。")
-        return await _export_document(app, path=path)
+        return await files.export(path)
 
     async def comp_note_exclude(
         caller: str,

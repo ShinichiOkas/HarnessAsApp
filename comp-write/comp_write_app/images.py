@@ -25,7 +25,7 @@ from PIL import Image
 
 from .config import DEFAULT_IMAGE_MAX_EDGE, get_images_dir
 
-logger = logging.getLogger("comp_write.images")
+logger = logging.getLogger(__name__)
 
 # 本文中の内部参照。markdown `![](...)` と <img src="..."> の双方に当たる。
 IMAGE_URL_PATTERN = re.compile(r"/api/images/([^\s\)\"'>]+)")

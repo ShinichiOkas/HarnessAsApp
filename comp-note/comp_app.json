@@ -9,7 +9,7 @@
   "entry": "comp_note_app",
   "requires_python": ">=3.11",
   "ui": {
-    "kit": ["scribe"],
+    "kit": ["scribe", "md-editor"],
     "scribe": {"layout": "document"},
     "window": {"width": 1400, "height": 900}
   }

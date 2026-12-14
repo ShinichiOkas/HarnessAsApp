@@ -2,33 +2,26 @@
 
 - `SYSTEM` … 資料の専門家の短い役割定義。作法の本文は `expertise/rules/*.md`、例は `expertise/reference/note-patterns.md`。
 - `MODES` … 5 つの作業モード（`qa`・`summary`・`report`・`edit`・`faq`）。各モードの作法は `expertise/modes/<key>.md`。
-- `OPS_DOC` … SDK の `MB.OPS_DOC` に comp-note の使い方（引用付きの要約・レポート・FAQ・引用を保つ編集）を足したもの。
+- `EXPERTISE_KWARGS` … SDK の op の説明に comp-note の使い方（引用付きの要約・レポート・FAQ・引用を保つ編集）を足した組。
 - `CITATION_RE`・`format_citation`・`citations_in` … `[source: 出どころ#段落]` 形式の引用ユーティリティ。
 """
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from comp_sdk import markdown_board as MB
-from comp_sdk._types import ExpertiseSpec
+from comp_sdk.markdown_app import expertise_kwargs, op_json
 
 EXPERTISE_NAME = "資料の専門家"
 
-#: 知識とルールの置き場。`app.expertise(knowledge_dir=)` にはアプリルートからの相対で渡す。
-EXPERTISE_DIRNAME = "expertise"
-KNOWLEDGE_DIR = f"comp_note_app/{EXPERTISE_DIRNAME}"
-EXPERTISE_DIR = Path(__file__).resolve().parent / EXPERTISE_DIRNAME
+#: 知識とルールの置き場（`rules/` と `reference/` は SDK も読む）。
+EXPERTISE_DIR = Path(__file__).resolve().parent / "expertise"
 RULES_DIR = EXPERTISE_DIR / "rules"
-REFERENCE_DIR = EXPERTISE_DIR / "reference"
 MODES_DIR = EXPERTISE_DIR / "modes"
-
-#: 専門家に教える op の語彙（`format` は教えない）。
-TAUGHT_ACTIONS: tuple[str, ...] = MB.TAUGHT_ACTIONS
 
 # ----------------------------------------------------------------------------
 # 引用（`[source: 出どころ#段落]`）
@@ -117,38 +110,22 @@ def example_doc() -> dict[str, Any]:
     return MB.from_text("# 企画書\n\n予算は 3 割増とする。[source: notes/budget.md#3]\n\n来月に始める。\n\n古いメモ。\n")
 
 
-def _j(op: dict[str, Any]) -> str:
-    return json.dumps(op, ensure_ascii=False)
-
-
-def _build_ops_doc() -> str:
+def _ops_notes() -> str:
     ex = OP_EXAMPLES
-    return MB.OPS_DOC.rstrip("\n") + f"""
-
-### ノートでの使い方（comp-note）
+    return f"""### ノートでの使い方（comp-note）
 - **要約を足す**（盤の末尾へ。見出しと箇条書きは空行で分けて別の段落にする。箇条書きは 1 段落にまとめ、引用は同じ段落の中に置く）:
-  `{_j(ex["summary"])}`
+  `{op_json(ex["summary"])}`
 - **見出しごとのレポート**（`# 主題`・`## 見出し`・本文を、空行で区切って 1 つの `insert` に入れてよい）:
-  `{_j(ex["report"])}`
+  `{op_json(ex["report"])}`
 - **FAQ の 1 件**（`### Q. …` の行とすぐ次の行の答えで 1 つの段落。Q&A の間は空行）:
-  `{_j(ex["faq"])}`
+  `{op_json(ex["faq"])}`
 - **引用を保って直す**（字句だけを置き換える `find`。引用は `find` に含めないので残る）:
-  `{_j(ex["edit"])}`
+  `{op_json(ex["edit"])}`
 - 引用は `[source: 出どころ#段落]`。本文に書くだけで、op の欄は増えない。
 """
 
 
-OPS_DOC = _build_ops_doc()
-
 #: `app.expertise(**EXPERTISE_KWARGS)` に渡す組。
-EXPERTISE_KWARGS: dict[str, Any] = {
-    "system": SYSTEM,
-    "ops_doc": OPS_DOC,
-    "name": EXPERTISE_NAME,
-    "knowledge_dir": KNOWLEDGE_DIR,
-}
-
-
-def build_expertise_spec() -> ExpertiseSpec:
-    """`EXPERTISE_KWARGS` を SDK の宣言の型（`ExpertiseSpec`）に通した物。"""
-    return ExpertiseSpec(**EXPERTISE_KWARGS)
+EXPERTISE_KWARGS: dict[str, Any] = expertise_kwargs(
+    "comp_note_app", name=EXPERTISE_NAME, system=SYSTEM, ops_notes=_ops_notes()
+)

@@ -22,7 +22,7 @@ from xml.etree import ElementTree as ET
 
 from . import tree
 
-logger = logging.getLogger("comp_note.rag")
+logger = logging.getLogger(__name__)
 
 #: テキスト／Markdown／コードとして索引する拡張子
 TEXT_EXTENSIONS: frozenset[str] = frozenset({
