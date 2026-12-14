@@ -69,6 +69,12 @@ Actor = Literal["human", "agent"]
 ACTORS: tuple[str, ...] = ("human", "agent")
 
 ChatKind = Literal["summary", "material", "opened", "cancelled", "error", "notice"]
+OPEN_SUMMARY = "文書を開いた"  # summary of the revision recorded when a file is opened
+AUTHOR_LABELS: dict[str, str] = {
+    "human": "人",
+    "agent": "AI",
+    "external": "外の書き換え",
+}
 CHAT_KINDS: tuple[str, ...] = ("summary", "material", "opened", "cancelled", "error", "notice")
 
 ErrorCode = Literal[

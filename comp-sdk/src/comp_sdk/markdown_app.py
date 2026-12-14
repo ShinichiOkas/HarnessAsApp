@@ -75,34 +75,35 @@ class MarkdownFiles:
         return _exported(await home.write_export(filename, data), len(data))
 
     async def sync(self, source_path: str) -> dict[str, Any]:
-        """Apply the difference between the open document and the `.md` file at `source_path` to the board."""
+        """Merge the `.md` file at `source_path` into the open document.
+
+        `kept` lists changes by others that the file did not know about; they stay on the board, and `message`
+        says so.
+        """
         cleaned = (source_path or "").strip().strip('"')
         if not cleaned:
             raise ToolRefused("sync には source_path（読み込む .md ファイルのパス）が必要です。")
         src = Path(cleaned)
         if not src.is_file():
             raise ToolRefused(f"ファイルが見つかりません: {src}")
-        snap = self._open_document("文書が開いていません。先に {docs} の open か new で文書を開いてください。")
+        self._open_document("文書が開いていません。先に {docs} の open か new で文書を開いてください。")
         try:
             new_doc = await asyncio.to_thread(self._read, src)
         except Exception as exc:  # noqa: BLE001
             raise ToolRefused(f"外部ファイルを読めませんでした（{type(exc).__name__}: {exc}）。") from exc
 
         source = str(src.resolve())
-        ops = MB.diff(snap.doc, new_doc)
-        if not ops:
-            return {
-                "ok": True,
-                "changed": False,
-                "revision": snap.revision,
-                "source_path": source,
-                "applied": 0,
-                "summary": "変更なし",
-            }
-        res = await self._app.board.apply(
-            ops, snap.revision, by="agent", note=f"外部ファイルから同期: {src.name}", on_conflict="drop"
-        )
-        return {**res.to_json(), "changed": bool(getattr(res, "applied", ())), "source_path": source}
+        merge = await self._app.home.merge_outside(new_doc, by="agent", note=f"外部ファイルから同期: {src.name}")
+        if merge.result is None:
+            raise ToolRefused("外部ファイルとの差を取れませんでした。盤は変えていません。")
+        out = {**merge.result.to_json(), "changed": bool(getattr(merge.result, "applied", ())), "source_path": source}
+        if out["ok"] and not out["changed"] and not merge.message():
+            out["summary"] = "変更なし"
+        if merge.message():
+            out["message"] = merge.message()
+        if merge.kept:
+            out["kept"] = [{"revision": c.revision, "by": c.by, "summary": c.summary} for c in merge.kept]
+        return out
 
     def _open_document(self, closed: str) -> Any:
         board = self._app.board

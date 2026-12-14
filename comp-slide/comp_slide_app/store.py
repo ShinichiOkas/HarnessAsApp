@@ -15,6 +15,7 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -440,12 +441,18 @@ def apply(doc: Doc, ops: list[Op]) -> tuple[Doc, list[Op], list[OpFailure]]:
 
 
 def touches(doc: Doc, op: Op) -> frozenset[str]:
-    """衝突判定の粒度キーを返す。storyboard は sb_id 単位、その他はトップキー単位。"""
+    """衝突判定の粒度キーを返す。storyboard は sb_id 単位、その他はトップキー単位。
+
+    ストーリーボード全体を差し替える op は、いまある全カードにも触れる（カード 1 枚の編集と衝突させる）。
+    """
+    whole = frozenset({"storyboard", *(f"sb:{c['sb_id']}" for c in normalize_doc(doc)["storyboard"])})
     if not isinstance(op, dict):
         return frozenset({WILDCARD_KEY})
     action = op.get("action")
     if action == "set":
         key = op.get("key")
+        if key == "storyboard":
+            return whole
         if isinstance(key, str) and key in TOP_KEYS:
             return frozenset({key})
         return frozenset({WILDCARD_KEY})
@@ -457,7 +464,7 @@ def touches(doc: Doc, op: Op) -> frozenset[str]:
         sb_id = str(payload.get("sb_id") or payload.get("id") or "").strip()
         return frozenset({f"sb:{sb_id}"}) if sb_id else frozenset({"storyboard"})
     if action in ("sb_set", "sb_replace"):
-        return frozenset({"storyboard"})
+        return whole
     return frozenset({WILDCARD_KEY})
 
 
@@ -465,9 +472,34 @@ def diff(old: Doc, new: Doc) -> list[Op]:
     a = normalize_doc(old)
     b = normalize_doc(new)
     ops: list[Op] = []
-    for k in ("title", "goal", "audience", "style", "storyboard", "deck_summary"):
+    for k in ("title", "goal", "audience", "style", "deck_summary"):
         if a.get(k) != b.get(k):
             ops.append({"action": "set", "key": k, "value": copy.deepcopy(b[k])})
+    return ops + _diff_cards(a["storyboard"], b["storyboard"])
+
+
+def _diff_cards(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[Op]:
+    """カードごとの op。`diff` が絵コンテ全体を 1 つの op にすると、別のカードを直した人の変更まで巻き込む。"""
+    had = {c["sb_id"]: c for c in old}
+    order = [c["sb_id"] for c in new]
+    ops: list[Op] = [{"action": "sb_delete", "sb_id": i} for i in had if i not in order]
+    now = [i for i in had if i in order]
+    blocks = SequenceMatcher(None, now, order, autojunk=False).get_matching_blocks()
+    in_place = {i for m in blocks for i in now[m.a : m.a + m.size]}
+    for n, card in enumerate(new):
+        sb_id = card["sb_id"]
+        if sb_id not in in_place:
+            if sb_id in had:
+                now.remove(sb_id)
+            at = now.index(order[n - 1]) + 1 if n else 0
+            now.insert(at, sb_id)
+            if sb_id in had:
+                ops.append({"action": "sb_move", "sb_id": sb_id, "to_index": at})
+            else:
+                ops.append({"action": "sb_add", "index": at, "card": copy.deepcopy(card)})
+        changed = {k: copy.deepcopy(v) for k, v in card.items() if v != had.get(sb_id, card)[k]}
+        if changed:
+            ops.append({"action": "sb_update", "sb_id": sb_id, "patch": changed})
     return ops
 
 
@@ -476,7 +508,7 @@ def restore(doc: Doc, prev: Doc, keys: set[str]) -> list[Op]:
     if WILDCARD_KEY in keys:
         return ops
     want_sb = "storyboard" in keys or any(k.startswith("sb:") for k in keys)
-    return [op for op in ops if op["key"] in keys or (want_sb and op["key"] == "storyboard")]
+    return [op for op in ops if op.get("key") in keys or (want_sb and op["action"].startswith("sb_"))]
 
 
 def describe(ops: list[Op]) -> str:

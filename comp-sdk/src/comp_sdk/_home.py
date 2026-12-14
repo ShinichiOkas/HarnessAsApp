@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ._board import Board
+from ._outside import OutsideMerge
 from ._ports import Clock, Pulse
 from ._types import (
     AUTOSAVE_DEBOUNCE,
@@ -171,6 +172,9 @@ def _prune_external(hist: Path, keep: int) -> int:
         except OSError:
             pass
     return n
+
+
+_FRESH_STAMP_S = 2.0  # coarsest file time stamp (FAT)
 
 
 class _DirectIO:
@@ -993,7 +997,7 @@ class HomeKeeper:
         if raw is not None:
             st = await self._safe_stat(path)
             if isinstance(st, tuple):
-                self._last_stat = st
+                self._remember_stat(st)
         saved = SaveState(True, snap.revision, iso_at(self._clock.now()), None, _sha(raw) if raw is not None else None)
         self._board.set_saved(saved)
 
@@ -1040,6 +1044,13 @@ class HomeKeeper:
         await self._board.close()
         self._reset_file_state()
         self._orphan = False
+
+    def _remember_stat(self, st: tuple[int, float]) -> None:
+        """Skip the file until its stamp changes, unless it is so fresh that a later write could carry the same one.
+
+        `time.time()`, not the app clock: the stamp comes from the file system.
+        """
+        self._last_stat = st if time.time() - st[1] > _FRESH_STAMP_S else None
 
     def _reset_file_state(self) -> None:
         self._last_stat = None
@@ -1114,7 +1125,7 @@ class HomeKeeper:
             self._board.set_saved(SaveState(False, old.revision, at, "outside home folder", old.hash))
             return
         try:
-            self._last_stat = await self._direct.write(snap.path, data)
+            self._remember_stat(await self._direct.write(snap.path, data))
         except HomeIOError as exc:
             self._log.warning("home: could not save %r to %s (%s)", snap.name, snap.path, exc.text())
             self._board.set_saved(SaveState(False, old.revision, at, exc.text(), old.hash))
@@ -1170,7 +1181,7 @@ class HomeKeeper:
             data = await self._direct.read(snap.path)
         except HomeIOError:
             return False
-        self._last_stat = st
+        self._remember_stat(st)
         self._file_missing = False
         h = _sha(data)
         if h == snap.saved.hash or h == self._bad_hash:
@@ -1200,34 +1211,24 @@ class HomeKeeper:
                     self._board.set_saved(SaveState(True, saved.revision, saved.at or at, None, h))
                     return False
 
-        if spec.diff is not None and old is not None:
-            try:
-                ops = spec.diff(old, doc)
-            except Exception as exc:  # noqa: BLE001
-                self._log.warning("home: diff failed for %r (%s)", snap.name, exc)
-                ops = None
-            if ops is not None:
-                if not ops:
-                    self._board.set_saved(SaveState(True, saved.revision, saved.at or at, None, h))
-                    return False
-                res = await self._board.apply(ops, base_rev, by="external", on_conflict="drop")
-                if getattr(res, "ok", False):
-                    cur = self._board.snapshot()
-                    assert cur is not None
-                    dropped = getattr(res, "dropped", ())
-                    failures = getattr(res, "failures", ())
-                    if not dropped and not failures and clean:
-                        self._board.set_saved(SaveState(True, cur.revision, at, None, h))
-                    else:
-                        if dropped or failures:
-                            await self._keep_external(snap, data)
-                            msg = "外の書き換えを取り込みました（競合した一部の変更はアプリ側を優先しました）"
-                            self._add_notice(msg)
-                            await self._chat_line(msg)
-                        self._kick()
-                    return True
+        merge = await self._board.merge_outside(doc, base_rev, by="external") if base_rev >= 1 else None
+        if merge is not None and getattr(merge.result, "ok", False):
+            cur = self._board.snapshot()
+            assert cur is not None
+            text = merge.message()
+            in_step = cur.revision == base_rev + bool(merge.result.applied)  # a person may have edited meanwhile
+            if in_step and not (merge.kept or merge.result.dropped or merge.result.failures):
+                self._board.set_saved(SaveState(True, cur.revision, at, None, h))
+            else:
+                # The file is behind the board: remember what it holds now and write the merged board over it.
+                self._board.set_saved(SaveState(True, saved.revision, at, None, h))
+                if text:
+                    await self._keep_external(snap, data)
+                self._kick()
+            await self._tell(text)
+            return bool(merge.result.applied or text)
 
-        if clean:
+        if clean and not (merge is not None and (merge.kept or merge.overwritten)):
             res = await self._board.replace(doc, snap.revision, by="external", summary="外の書き換えを取り込んだ")
             if getattr(res, "ok", False):
                 cur = self._board.snapshot()
@@ -1243,6 +1244,18 @@ class HomeKeeper:
         self._add_notice(text, "warn")
         await self._chat_line(text)
         return True
+
+    async def merge_outside(self, doc: Doc, *, by: Author, note: str = "") -> OutsideMerge:
+        """Merge a file from outside the home into the open document, and tell everybody what did not go through."""
+        async with self._lock:
+            merge = await self._board.merge_outside(doc, self._board.revision, by=by, note=note)
+            await self._tell(merge.message())
+        return merge
+
+    async def _tell(self, text: str) -> None:
+        if text:
+            self._add_notice(text, "warn")
+            await self._chat_line(text)
 
     async def _keep_external(self, snap: BoardSnapshot, data: bytes) -> Path | None:
         hist = self._board.history_dir(snap.doc_id)
