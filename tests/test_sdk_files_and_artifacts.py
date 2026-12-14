@@ -120,6 +120,24 @@ async def test_follow_picks_up_outside_changes_and_backs_off_from_an_unreadable_
             await task
 
 
+@pytest.mark.asyncio
+async def test_follow_backs_off_when_a_change_is_read_but_not_accepted(watch, book):
+    reads: list[int] = []
+
+    async def read() -> None:
+        reads.append(1)
+
+    watch.accept(watch.look(book))
+    outside(book, b"second")
+    task = asyncio.create_task(watch.follow(lambda: book, read, every=0.01))
+    await asyncio.sleep(0.5)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert 1 <= len(reads) <= 6  # not once a round
+    assert watch.changed(book)
+
+
 def test_write_atomic_keeps_the_old_file_after_a_failure(tmp_path, monkeypatch):
     target = tmp_path / "new folder" / "record.json"
     files.write_json(target, {"名": 1})

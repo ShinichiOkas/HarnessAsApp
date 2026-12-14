@@ -112,6 +112,8 @@ class ArtifactWatch:
                     continue
                 try:
                     await read()
+                    if self.changed(path) and self.look(path) == look:
+                        raise RuntimeError("read, but its content was not accepted")
                 except Exception as exc:  # noqa: BLE001
                     self._not_yet(path, exc)
                     failed, rounds = look, rounds + 1
