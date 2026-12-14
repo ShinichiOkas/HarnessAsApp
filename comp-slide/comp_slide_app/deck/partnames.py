@@ -21,7 +21,7 @@ from collections import defaultdict
 
 from pptx.opc.packuri import PackURI
 
-logger = logging.getLogger("comp_slide_app.deck.partnames")
+logger = logging.getLogger(__name__)
 
 _NUMBERED = re.compile(r"^(?P<stem>.*?)(?P<num>\d+)(?P<ext>\.[^./]*)?$")
 

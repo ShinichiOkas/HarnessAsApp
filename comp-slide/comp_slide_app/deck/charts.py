@@ -23,7 +23,7 @@ from pptx.oxml.ns import qn
 
 from . import fmt
 
-logger = logging.getLogger("comp_slide_app.deck.charts")
+logger = logging.getLogger(__name__)
 
 CHART_TYPES = ("bar", "column", "line", "pie", "doughnut", "area", "radar", "scatter", "bubble")
 GROUPINGS = ("clustered", "stacked", "percent_stacked")

@@ -15,7 +15,7 @@ import zipfile
 from dataclasses import asdict, dataclass, field
 from xml.etree import ElementTree as ET
 
-logger = logging.getLogger("comp_slide_app.deck.label")
+logger = logging.getLogger(__name__)
 
 LABEL_INFO_PART = "docMetadata/LabelInfo.xml"
 CUSTOM_PROPS_PART = "docProps/custom.xml"

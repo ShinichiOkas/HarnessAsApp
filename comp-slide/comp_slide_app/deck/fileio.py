@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-logger = logging.getLogger("comp_slide_app.deck.fileio")
+logger = logging.getLogger(__name__)
 
 SAVE_STRATEGY = "atomic_replace"
 KEEP_GENERATIONS = 5

@@ -41,7 +41,7 @@ from .model import (
     slide_protected_reasons,
 )
 
-logger = logging.getLogger("comp_slide_app.deck.ops")
+logger = logging.getLogger(__name__)
 
 P14_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main"
 _IMAGE_SUFFIXES = IMAGE_SUFFIXES   # model.py と共通（画像の取り込み API と同じ許可リスト）

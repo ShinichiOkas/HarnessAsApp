@@ -17,7 +17,7 @@ from .tts import (
 )
 from .video import load_video_meta, video_dir_for
 
-logger = logging.getLogger("comp_slide_app.media.verify")
+logger = logging.getLogger(__name__)
 
 STATUS_EMPTY = "empty"
 STATUS_FRESH = "fresh"

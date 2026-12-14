@@ -17,7 +17,7 @@ from .glossary import load_glossary
 from .reading import build_reading
 from .script import estimate_speech_seconds, notes_hash, read_notes_from_pptx, safe_doc_id
 
-logger = logging.getLogger("comp_slide_app.media.tts")
+logger = logging.getLogger(__name__)
 
 DEFAULT_VOICE = "ja-JP-NanamiNeural"
 RATE_RANGE = (-50, 100)

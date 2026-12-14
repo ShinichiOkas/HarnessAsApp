@@ -16,7 +16,7 @@ import math
 from pptx.enum.shapes import PP_PLACEHOLDER
 
 
-logger = logging.getLogger("comp_slide_app.deck.fontcheck")
+logger = logging.getLogger(__name__)
 
 BASE_WIDTH_PT = 960.0
 # 幅 960pt のときの下限（pt）。slide_craft.md の本文 18／ラベル 14／注記 10・題は oka-style-deck の 1440pt 幅で 42pt の 2/3

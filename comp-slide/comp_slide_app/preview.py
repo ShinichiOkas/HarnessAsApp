@@ -20,7 +20,7 @@ from pptx.oxml.ns import qn
 
 from .deck import fileio
 
-logger = logging.getLogger("comp_slide_app.preview")
+logger = logging.getLogger(__name__)
 
 __all__ = ["render_deck_previews"]
 

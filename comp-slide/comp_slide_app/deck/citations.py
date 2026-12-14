@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import re
 
-logger = logging.getLogger("comp_slide_app.deck.citations")
+logger = logging.getLogger(__name__)
 
 _SEP = r"\s*[、，,;；/／・]\s*"
 _ID = r"(?:cw|att|file):[^\s\[\]()（）【】「」、，,;；／]+#\d+"

@@ -21,7 +21,7 @@ from .ops import (
     register_action,
 )
 
-logger = logging.getLogger("comp_slide_app.deck.chart_ops")
+logger = logging.getLogger(__name__)
 
 UPDATE_KEYS = ("categories", "series", "title", "legend", "data_labels", "axis_titles")
 WARNING_SERIES_REMOVED = "chart_series_removed"

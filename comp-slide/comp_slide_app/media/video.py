@@ -17,7 +17,7 @@ from ..deck.fileio import read_shared
 from .script import read_notes_from_pptx, safe_doc_id
 from .tts import audio_file_for_entry, load_audio_index, tts_dir_for
 
-logger = logging.getLogger("comp_slide_app.media.video")
+logger = logging.getLogger(__name__)
 
 AUDIO_MARGIN_SECONDS = 0.5
 MSO_ANIM_EFFECT_MEDIA_PLAY = 83

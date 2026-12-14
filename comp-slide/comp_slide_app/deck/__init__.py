@@ -16,7 +16,7 @@ from .ops import OperationError
 # chart_ops / visual_ops の副作用（register_action）を確実に有効化する
 _EXTENSIONS = (chart_ops, visual_ops)
 
-logger = logging.getLogger("comp_slide_app.deck")
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "OperationError",

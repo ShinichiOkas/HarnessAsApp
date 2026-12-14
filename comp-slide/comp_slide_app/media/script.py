@@ -12,7 +12,7 @@ from typing import Any
 from ..deck.fileio import read_shared
 from ..deck.model import open_presentation
 
-logger = logging.getLogger("comp_slide_app.media.script")
+logger = logging.getLogger(__name__)
 
 _SAFE_ID_RE = re.compile(r"[^A-Za-z0-9_-]+")
 _LATIN_WORD_RE = re.compile(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*")

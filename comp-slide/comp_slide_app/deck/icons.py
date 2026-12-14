@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import svgcheck
 
-logger = logging.getLogger("comp_slide_app.deck.icons")
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "IconError",

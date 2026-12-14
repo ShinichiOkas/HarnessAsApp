@@ -21,7 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger("comp_slide_app.media.glossary")
+logger = logging.getLogger(__name__)
 
 GLOSSARY_FILENAME = "glossary.json"
 MAX_TERM_LEN = 100

@@ -36,7 +36,7 @@ from .ops import (
 )
 from .model import shape_kind
 
-logger = logging.getLogger("comp_slide_app.deck.visual_ops")
+logger = logging.getLogger(__name__)
 
 CONNECTABLE_KINDS = ("autoshape", "textbox", "placeholder", "picture")
 DEFAULT_CONNECTOR_LINE = {"color": "text1", "width": 1.5, "end_arrow": "triangle"}

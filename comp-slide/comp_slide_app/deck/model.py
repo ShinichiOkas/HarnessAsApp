@@ -17,7 +17,7 @@ from pptx.oxml.ns import qn
 
 from . import charts, connectors, contrast, fmt, fontcheck
 
-logger = logging.getLogger("comp_slide_app.deck.model")
+logger = logging.getLogger(__name__)
 
 EMU_PER_PT = 12700
 

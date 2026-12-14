@@ -17,7 +17,7 @@ import logging
 import re
 from pathlib import Path
 
-logger = logging.getLogger("comp_slide_app.deck.layouts")
+logger = logging.getLogger(__name__)
 
 KNOWLEDGE_DIR = Path(__file__).resolve().parent / "knowledge"
 LAYOUT_PATTERNS_FILE = KNOWLEDGE_DIR / "layout_patterns.md"

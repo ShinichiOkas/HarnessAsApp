@@ -18,7 +18,7 @@ from pptx.oxml.ns import qn
 from . import fmt
 
 
-logger = logging.getLogger("comp_slide_app.deck.contrast")
+logger = logging.getLogger(__name__)
 
 MIN_RATIO = 4.5                # WCAG の通常サイズの文字の基準
 ACTIONS = ("add_shape", "add_textbox", "set_text", "add_paragraph", "format_text")

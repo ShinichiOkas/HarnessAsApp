@@ -18,7 +18,7 @@ import zipfile
 
 from lxml import etree
 
-logger = logging.getLogger("comp_slide_app.deck.appprops")
+logger = logging.getLogger(__name__)
 
 APP_PART = "docProps/app.xml"
 _EP = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"

@@ -36,7 +36,7 @@ from pptx.oxml.ns import qn
 
 from . import fmt, model
 
-logger = logging.getLogger("comp_slide_app.deck.stylecheck")
+logger = logging.getLogger(__name__)
 
 CODE = "style_inconsistent"
 MAX_LABEL_CHARS = 24          # これを超える文字は「対象の名前」ではなく本文とみなして見ない
