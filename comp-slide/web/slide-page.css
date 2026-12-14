@@ -121,7 +121,7 @@ button { font: inherit; color: inherit; }
   overflow: hidden; background: var(--panel);
 }
 .board-toolbar {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 6px 10px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 6px 10px 6px 130px; /* 左端は殻の取り消し・やり直し */
   min-height: 38px; flex-shrink: 0; background: var(--chrome-bg);
   border-bottom: 1px solid var(--line); font-size: 12px;
 }

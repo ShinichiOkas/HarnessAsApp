@@ -650,9 +650,7 @@
         if (r.table) { S.table = r.table; S.headers = r.headers || S.headers; }
         $('addColInp').value = ''; paintAll();
         toast(r.col + ' 列「' + hd + '」を足しました。指示を書いている途中に左の列を押すと書く列になります');
-      }, function (e) {
-        if (/unknown tool|404/.test(String(e && e.message))) band('列を足すのは未実装です', 'warn'); else band(e.message, 'err');
-      });
+      }, function (e) { band(e.message, 'err'); });
     };
     $('addColBtn').addEventListener('click', addCol);
     $('addColInp').addEventListener('keydown', function (e) { if (e.key === 'Enter') addCol(); });
