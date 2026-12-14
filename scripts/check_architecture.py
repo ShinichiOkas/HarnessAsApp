@@ -740,7 +740,7 @@ import importlib, logging, sys
 pkg = sys.argv[1]
 app = importlib.import_module(pkg + ".app").build_app()
 app.on_start(lambda: logging.getLogger(pkg + ".architecture_probe").warning("ARCHITECTURE_PROBE"))
-app.run(["--ui", "headless", "--scratchpad"])
+app.run(["--ui", "headless", "--workspace", sys.argv[2]])
 """
 
 
@@ -755,14 +755,15 @@ class Probe:
     exited: bool = True
     log_reached: bool = True
     touched_user_home: bool = False
+    workspace_files: tuple[str, ...] = ()
 
 
 def probe_app(f: Folder) -> Probe:
     out = Probe()
     with tempfile.TemporaryDirectory(prefix="comp-arch-", ignore_cleanup_errors=True) as tmp:
-        home, user = Path(tmp) / "comp-home", Path(tmp) / "user"
-        home.mkdir()
-        user.mkdir()
+        home, user, work = Path(tmp) / "comp-home", Path(tmp) / "user", Path(tmp) / "work"
+        for d in (home, user, work):
+            d.mkdir()
         env = {k: v for k, v in os.environ.items() if not k.startswith("COMP_")}
         env.update(
             COMP_APP_HOME=str(home), COMP_APP_UI="headless", USERPROFILE=str(user), HOME=str(user),
@@ -771,7 +772,7 @@ def probe_app(f: Folder) -> Probe:
         err_path = Path(tmp) / "stderr.txt"
         with open(err_path, "wb") as err:
             proc = subprocess.Popen(
-                [sys.executable, "-P", "-c", _PROBE_CODE, f.package],
+                [sys.executable, "-P", "-c", _PROBE_CODE, f.package, str(work)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=env, cwd=tmp,
             )
             try:
@@ -788,14 +789,18 @@ def probe_app(f: Folder) -> Probe:
                 if proc.poll() is None:
                     proc.kill()  # only the process started above
                     proc.wait()
-            while (raw := lines.get(timeout=EXIT_TIMEOUT)) is not None:  # buffered output arrives at exit
-                _parse_rpc(raw, out)
+            try:
+                while (raw := lines.get(timeout=EXIT_TIMEOUT)) is not None:  # buffered output arrives at exit
+                    _parse_rpc(raw, out)
+            except queue.Empty:
+                out.exited = False  # a child process still holds stdout
         if out.error:
             tail = err_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1:]
             out.error += f"（stderr: {tail[0][:300]}）" if tail else ""
         logs = [p.read_text(encoding="utf-8", errors="replace") for p in home.rglob("app.jsonl")]
         out.log_reached = any("ARCHITECTURE_PROBE" in t for t in logs)
         out.touched_user_home = (user / ".comp-apps").exists()
+        out.workspace_files = tuple(sorted(p.relative_to(work).as_posix() for p in work.rglob("*") if p.is_file()))
     return out
 
 
@@ -866,6 +871,9 @@ def judge_probe(f: Folder, probe: Probe) -> Iterator[Violation]:
         yield f.at("M04", app_py, 1, f"stdout に JSON-RPC 以外が出ています: {probe.bad_stdout}")
     if not probe.exited:
         yield f.at("M04", app_py, 1, f"stdin を閉じても {EXIT_TIMEOUT:.0f} 秒以内に終了しません")
+    if probe.workspace_files:
+        names = "・".join(probe.workspace_files[:3])
+        yield f.at("M06", app_py, 1, f"起動しただけで作業フォルダーにファイルを作っています: {names}")
     if len(probe.tools) > MAX_TOOLS:
         yield f.at("M05", app_py, 1, f"MCP ツールが {len(probe.tools)} 本あります（上限 {MAX_TOOLS}）")
     skill_text = _read(skill) if skill.is_file() else ""
@@ -895,7 +903,7 @@ FOLDER_RULES: tuple[FolderRule, ...] = (
 REPO_RULES: tuple[Callable[[Repo], Iterable[Violation]], ...] = (
     d05_no_duplicates, t01_tests_isolated, g01_instruction_files, g02_doc_matches_checker,
 )
-RUNTIME_RULES = ("M04", "M05", "E01", "P04")
+RUNTIME_RULES = ("M04", "M05", "M06", "E01", "P04")
 RULES: tuple[str, ...] = tuple(sorted(
     {fn.__name__[:3].upper() for fn in (*FOLDER_RULES, *REPO_RULES)} | set(RUNTIME_RULES)
 ))

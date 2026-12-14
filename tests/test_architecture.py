@@ -285,7 +285,7 @@ def test_runtime_probe_reads_a_real_session(repo):
     assert probe.error == ""
     assert set(probe.tools) == {f"comp_demo_{t}" for t in COMMON_TOOLS}
     assert probe.exited and not probe.bad_stdout and not probe.touched_user_home
-    assert not {"M04", "M05", "E01", "P01"} & {v.rule for v in C.judge_probe(f, probe)}
+    assert not {"M04", "M05", "M06", "E01", "P01"} & {v.rule for v in C.judge_probe(f, probe)}
 
 
 def test_m04_stdout_noise(repo):
@@ -309,8 +309,17 @@ def test_e01_rule_text_missing_from_the_guide(repo):
     assert "E01" in _probe_rules(repo)
 
 
+def test_m06_start_writes_into_the_workspace(repo):
+    _swap(APP, "    return app\n", (
+        "\n    @app.on_start\n    async def first():\n"
+        "        (Path(app.workspace_dir) / 'first.md').write_text('x')\n\n    return app\n"
+    ))(repo)
+    assert "M06" in _probe_rules(repo)
+
+
 @pytest.mark.parametrize("rule,change", [
     ("M04", {"exited": False}),
+    ("M06", {"workspace_files": ("first.md",)}),
     ("M05", {"tools": tuple(f"comp_demo_{i}" for i in range(C.MAX_TOOLS + 1))}),
     ("P01", {"touched_user_home": True}),
     ("P04", {"log_reached": False}),
