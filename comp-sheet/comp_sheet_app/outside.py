@@ -19,7 +19,7 @@ from typing import Any
 
 from comp_sdk import ToolRefused, no_doc_message
 
-from . import shell_bridge, xlsx_read
+from . import persist, shell_bridge, xlsx_read
 
 log = logging.getLogger(__name__)
 
@@ -76,7 +76,8 @@ def after_read(s: Any, seen: tuple[str, tuple[int, int] | None], rows: dict[int,
         log.info("%s was changed outside the app; the table is read again", Path(seen[0]).name)
     before = s.changed_edits
     now: dict[str, dict[str, str]] = {}
-    for addr, was in s.human_values.items():
+    mine = persist.owner(s) == (s.state.get("book"), s.state.get("sheet"))  # 切り替えた前のブックの印とは比べない
+    for addr, was in (s.human_values if mine else {}).items():
         if addr not in s.human_cells or addr in s.pending_writes:
             continue
         letters = addr.rstrip("0123456789")

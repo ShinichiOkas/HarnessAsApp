@@ -61,6 +61,7 @@ class Sheet:
         self.synced: tuple[str, int] | None = None
         self.doc_id: str | None = None
         self.bound: tuple[str, str] | None = None
+        self.unclear_note: str = ""
         self.loop: asyncio.AbstractEventLoop | None = None
         self._bg: set[Any] = set()
         self.panels = shell_bridge.Panels(self)
@@ -227,7 +228,7 @@ def _flush_locked(s: Sheet) -> None:
     if not s.pending_writes:
         return
     pending_batch = dict(s.pending_writes)
-    book, sheet = s.bound or (s.state["book"], s.state["sheet"])
+    book, sheet = persist.owner(s)
     if not book:
         s.app.logger.warning(
             "write waits: %d pending cell(s) but the process has no book yet", len(pending_batch)
@@ -389,6 +390,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
     @app.on_first_use
     def _first_use() -> None:
         s.sync()
+        persist.tell_unclear(s)
         llm_context.schedule_refresh(s)
 
     # MCP 公開 2 ツール（comp_sheet_table・comp_sheet_batch）
@@ -519,7 +521,8 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         """GUI の定期ポーリング用ステータス（進捗・結果・ロック状態・table_rev）。"""
         s.sync()
         locked = is_locked(s.state["book"]) if s.state["book"] else False
-        if s.pending_writes and not locked and not s.run["running"]:
+        persist.tell_unclear(s)
+        if s.pending_writes and not s.run["running"] and not is_locked(persist.owner(s)[0]):
             _flush(s)
         persist.tick(s)
         outside.check(s)

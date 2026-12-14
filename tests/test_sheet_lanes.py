@@ -218,3 +218,106 @@ async def test_sync_opens_a_workbook_the_ai_made_elsewhere(tmp_path):
         make_book(other, [["品目"], ["みかん"]], "新しい名前")  # the open sheet disappears
         again = await s.ai("table", action="sync")
         assert again["sheet"] == "新しい名前" and again["changed"] is True
+
+
+async def _open_book(s: Server, name: str, book: Path) -> None:
+    """A new process document whose board points at `book`, the way the AI sets it."""
+    doc = (await s.ai("docs", action="new", name=name))["doc"]
+    got = await s.ai("write", base_revision=doc["revision"], ops=[
+        {"action": "set", "key": "book", "value": str(book)},
+        {"action": "set", "key": "sheet", "value": "一覧"},
+        {"action": "set", "key": "header_row", "value": 1},
+    ])
+    assert got["ok"] is True, got
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second", ["book", "empty"])
+async def test_waiting_edits_stay_with_their_book_across_a_restart(tmp_path, second):
+    a, b = tmp_path / "A.xlsx", tmp_path / "B.xlsx"
+    make_book(a, [["ID", "メモ"], ["1", "Aの元"]])
+    make_book(b, [["ID", "メモ"], ["1", "Bの元"]])
+    untouched = b.read_bytes()
+    lock = a.with_name("~$" + a.name)
+    async with server(tmp_path) as s:
+        await _open_book(s, "処理A", a)
+        lock.touch()
+        assert (await s.human("edit_cell", addr="B2", value="Aへの直し"))["pending"] == 1
+        if second == "book":
+            await _open_book(s, "処理B", b)
+            await s.human("table_data")  # what the page asks when the document changes
+        else:
+            await s.ai("docs", action="new", name="ブック無し")
+            await s.human("table_data")
+        await s.human("status_gui")
+
+    async with server(tmp_path) as s:  # a new process: nothing is left in memory
+        await s.ai("docs", action="open", name="処理B" if second == "book" else "ブック無し")
+        await s.human("status_gui")
+        assert cell(a, "B2") == "Aの元"  # still locked
+        lock.unlink()
+        await s.human("status_gui")
+        assert (cell(a, "B2"), cell(b, "B2")) == ("Aへの直し", "Bの元")
+        assert b.read_bytes() == untouched
+        assert (await s.human("status_gui"))["pending"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pending", [{}, {"B2": "前の版の待ち"}], ids=["no-waiting-edits", "waiting-edits"])
+async def test_old_results_load_only_when_their_book_is_certain(tmp_path, pending):
+    book = tmp_path / "A.xlsx"
+    make_book(book, [["ID", "メモ"], ["1", "Aの元"]])
+    untouched = book.read_bytes()
+    async with server(tmp_path) as s:
+        await _open_book(s, "処理A", book)
+        await s.human("table_data")
+    results = next((tmp_path / "comp_home").rglob("results.json"))
+    results.write_text(json.dumps({
+        "format": "comp-sheet-results/1", "book": str(book), "sheet": "一覧",
+        "results": {"2": {"B": "試しの値"}}, "result_kind": {"2": "trial"}, "pending_writes": pending,
+    }), encoding="utf-8")
+
+    async with server(tmp_path) as s:
+        await s.ai("docs", action="open", name="処理A")
+        snap = await s.human("status_gui")
+        said = [ln["text"] for ln in (await s.ai("read"))["chat"]]
+        assert snap["pending"] == 0 and book.read_bytes() == untouched
+        if pending:  # the old file may name the book that was opened later, so it is shown and not written
+            assert sum("前の版の待ち" in text for text in said) == 1
+            kept = json.loads(results.with_name("results.unclear.json").read_text(encoding="utf-8"))
+            assert kept["pending_writes"] == pending
+        else:
+            assert snap["results"] == {"2": {"B": "試しの値"}} and not any("待っていた" in text for text in said)
+
+
+@pytest.mark.asyncio
+async def test_a_switched_book_is_not_compared_with_the_previous_books_edits(tmp_path):
+    a, b = tmp_path / "A.xlsx", tmp_path / "B.xlsx"
+    make_book(a, [["ID", "メモ"], ["1", "Aの元"], ["2", "Aの元"]])
+    make_book(b, [["ID", "メモ"], ["1", "Bの元"], ["2", "Bの元"]])
+    async with server(tmp_path) as s:
+        await _open_book(s, "処理A", a)
+        await s.human("edit_cell", addr="B2", value="書けた直し")
+        a.with_name("~$" + a.name).touch()
+        await s.human("edit_cell", addr="B3", value="待つ直し")
+        await _open_book(s, "処理B", b)
+        await s.human("table_data")
+        got = await s.ai("table", action="sync")
+        assert got["human_edits_changed"] == {} and got["pending_writes"] == 1
+
+
+@pytest.mark.asyncio
+async def test_waiting_edits_of_a_missing_book_are_kept_aside(tmp_path):
+    a = tmp_path / "A.xlsx"
+    make_book(a, [["ID", "メモ"], ["1", "Aの元"]])
+    async with server(tmp_path) as s:
+        await _open_book(s, "処理A", a)
+        a.with_name("~$" + a.name).touch()
+        await s.human("edit_cell", addr="B2", value="待つ直し")
+    a.unlink()
+    async with server(tmp_path) as s:
+        await s.ai("docs", action="new", name="別の処理")
+        assert (await s.human("status_gui"))["pending"] == 0
+        assert any("A.xlsx が見つからない" in ln["text"] and "待つ直し" in ln["text"] for ln in (await s.ai("read"))["chat"])
+    kept = next((tmp_path / "comp_home").rglob("results.unclear.json"))
+    assert "待つ直し" in kept.read_text(encoding="utf-8")
