@@ -48,11 +48,31 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 
 1. **起動**: MCP ホストが `python -P -m comp_<name>_app --workspace .` を起こす。この時点で窓は開かない。
 2. **オーナーを決める**: 住み家ごとの `owner.lock` を取れたプロセスが本体になり、接続先を `instance.json` に書く。取れなかったプロセスは窓も盤も持たず、ツール呼び出しを本体へ中継する。人が先に GUI を開いていても、AI は同じ盤につながる。
-3. **窓を開く**: AI が文書を開くか `open_ui` を呼ぶと、本体が窓を子プロセスとして開く。窓の × は隠すだけで、MCP の接続は切れない。
-4. **盤を変える**: 人は `POST /api/tools/<名前>`（CSRF トークン必須）、AI は MCP から、同じツールを呼ぶ。`write` には読んだ時点の `base_revision` を添える。別の人や AI が同じキーを先に変えていれば拒否され、違うキーなら両方が残る。
-5. **人から AI へ**: 会話の発言は待ち行列に入り、AI の `listen` を起こす。アプリの出来事は `app.notify_agent(...)` で同じ列に入る。
-6. **保存する**: 盤の変更は自動で住み家のファイルに書かれる。外部でファイルが変わると SDK が 2 秒ごとの見回りで見つけ、アプリの `diff` で変わった所だけを取り込む。
-7. **終わる**: ホストが stdin を閉じると、本体は窓を閉じて終了する。
+3. **最初に使う**: 人が窓を開くか、AI が盤や固有ツールを使うと、その時に 1 度だけ最初の文書を作る（住み家に文書が 1 つも無いときだけ）。起動しただけ、AI が一覧を見ただけでは作らない。AI が名前を付けて文書を作ったときは、その文書だけができる。
+4. **窓を開く**: AI が文書を開くか `open_ui` を呼ぶと、本体が窓を子プロセスとして開く。窓の × は隠すだけで、MCP の接続は切れない。
+5. **盤を変える**: 人は `POST /api/tools/<名前>`（CSRF トークン必須）、AI は MCP から、同じツールを呼ぶ。`write` には読んだ時点の `base_revision` を添える。別の人や AI が同じキーを先に変えていれば拒否され、違うキーなら両方が残る。
+6. **人から AI へ**: 会話の発言は待ち行列に入り、AI の `listen` を起こす。アプリの出来事は `app.notify_agent(...)` で同じ列に入る。
+7. **保存する**: 盤の変更は自動で住み家のファイルに書かれる。外部でファイルが変わると SDK が 2 秒ごとの見回りで見つけ、アプリの `diff` で変わった所だけを取り込む。
+8. **終わる**: ホストが stdin を閉じると、本体は窓を閉じて終了する。
+
+### アプリが使う公開 API
+
+アプリは次の口だけで SDK を使う。`comp_sdk` から import できる名前は `comp_sdk.__all__` がすべてである。
+
+| 用途 | 口 |
+|---|---|
+| 盤の op と型 | `Op`・`Doc`・`OpFailure`・`REPLACE_ACTION`・`WILDCARD_KEY`・`CHAT_KINDS`・`ExpertiseSpec` |
+| 断る | `ToolRefused(文)`。文書が開いていないときの文は `no_doc_message(prefix)` |
+| 組み立て | `app.gui`・`app.whiteboard`・`app.expertise`・`app.tool`・`app.human_tool`・`app.serve_data` |
+| 最初の文書 | `app.whiteboard(first_doc="無題", ...)`。作る時機は SDK が決める |
+| 時機 | `@app.on_start`（起動時。文書はまだ無いことがある）、`@app.on_first_use`（最初に使われた時に 1 度。最初の文書が決まった後）、`@app.on_stop` |
+| 設定 | `app.ui_mode`（`auto`・`window`・`browser`・`headless`。`--ui` が反映される）、`app.environ`（読み取り専用。アプリ固有の環境変数はここから読む） |
+| 置き場 | `app.data_dir`・`app.home`・`app.workspace_dir`・`app.bundled_path(rel)` |
+| データの URL | Python は `app.data_url(name, rel, version=None)`、JS は `CompClient.dataUrl(name, path, version)`。`name` は `serve_data` に渡した名前 |
+| 盤・会話・資料 | `app.board`・`app.materials`・`app.whiteboard_instance`（`.chat`・`.pulse`）、AI への知らせは `app.notify_agent(文)` |
+| 画面 | `CompScribe.mount`・`write`・`busy`・`select`・`say`・`refresh`、`CompClient.callTool`・`dialog`・`window` |
+
+`App` を受け取らない下位のモジュールには、`app.environ` の値や `app.data_url` を引数で渡す。`on_first_use` の中から自分の MCP ツールを呼ぶ必要は無い（中の処理を直接呼ぶ）。
 
 ### Dual-Lane（自由制作と安全差分）
 
@@ -109,7 +129,7 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | **M03** | MCP のトランスポートは stdio だけ | 待ち受ける口を増やさない | HTTP 系 API の使用 |
 | **M04** | stdio で起動して応答し、stdin が閉じたら終了する | 実際につながることと、プロセスを残さないことを保証する | 本物のプロセスを起こし、終了まで `stdout` を全行読む |
 | **M05** | MCP に出すツールは合計 8 本まで（共通 6 ＋ 固有 2）。名前は `comp_<name>_` で始め、すべて SKILL.md に載せる。人だけの操作は `app.human_tool` にする | ツールが多いほど AI は選び間違える | `tools/list` の結果 |
-| **M06** | 起動しただけでは作業フォルダーに何も書かない。最初の文書は、AI か人が開くか作るときに作る | ホストは使わないアプリも起動する。人のリポジトリに頼まれていないファイルを残さない | 空の作業フォルダーを渡して起動・終了し、ファイルが増えていないかを見る |
+| **M06** | 起動しただけでは、作業フォルダーにもスクラッチパッドにも文書を作らない。最初の文書は `app.whiteboard(first_doc=)` に任せ、`on_start` では作らない | ホストは使わないアプリも起動する。人のリポジトリに頼まれていないファイルを残さない | 空の作業フォルダーと、空のスクラッチパッドで起動・終了し、文書が増えていないかを見る |
 
 ### データとログ
 
@@ -132,7 +152,7 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 
 | 番号 | ルール | 理由 | 検査の見方 |
 |---|---|---|---|
-| **E01** | `expertise/rules/*.md` の本文は操作ガイド（`comp://<id>/guide`）に載る。詳しい資料は `expertise/reference/*.md` に置き、`materials` で読ませる | 書いただけで AI に届かない作法は、無いのと同じ | ガイドを実際に読み、本文が入っているかを見る |
+| **E01** | `expertise/rules/*.md` の本文は操作ガイド（`comp://<id>/guide`）に載る。`app.expertise(knowledge_dir=)` を渡せば SDK が名前の順に載せる。詳しい資料は `expertise/reference/*.md` に置き、`materials` で読ませる | 書いただけで AI に届かない作法は、無いのと同じ | ガイドを実際に読み、本文が入っているかを見る |
 | **N01** | 旧プロジェクトの名前を、識別子・表示・設定に残さない | 独立したスイートである | 文字列 |
 | **T01** | テストは一時の `COMP_APP_HOME` か `COMP_APP_DATA_DIR` で動かす | 利用者の本番データを読み書きしない | テストの中の指定 |
 | **G01** | `CLAUDE.md` と `GEMINI.md` は同じ内容。どちらも README も、この文書を指す | どのエージェントも同じルールで動く | 内容の比較 |
@@ -168,7 +188,7 @@ comp-<name>/
 ```
 
 - [ ] 利用者が見る画面と、最初の使い方（何を打ち、何が出るか）を決める
-- [ ] 上のファイルを最小の中身で置く。`build_app` は `app.gui` → `app.whiteboard` → `app.expertise` → 固有ツールの順に組む。Markdown の盤なら `comp_sdk.markdown_board` を使う
+- [ ] 上のファイルを最小の中身で置く。`build_app` は `app.gui` → `app.whiteboard` → `app.expertise` → 固有ツールの順に組む。最初の文書は `first_doc` に名前を渡す。Markdown の盤なら `comp_sdk.markdown_board` を使う
 - [ ] `.mcp.json` と README の構成図に足す
 - [ ] `tests/` に、stdio で起動して AI と GUI の両方から盤を変える E2E テストを足す
 - [ ] `install.bat` を流す

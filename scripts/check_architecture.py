@@ -740,7 +740,7 @@ import importlib, logging, sys
 pkg = sys.argv[1]
 app = importlib.import_module(pkg + ".app").build_app()
 app.on_start(lambda: logging.getLogger(pkg + ".architecture_probe").warning("ARCHITECTURE_PROBE"))
-app.run(["--ui", "headless", "--workspace", sys.argv[2]])
+app.run(["--ui", "headless", *sys.argv[2:]])
 """
 
 
@@ -756,52 +756,76 @@ class Probe:
     log_reached: bool = True
     touched_user_home: bool = False
     workspace_files: tuple[str, ...] = ()
+    scratchpad_docs: int = 0
 
 
 def probe_app(f: Folder) -> Probe:
+    """Start the app in a workspace and look at everything, then in scratchpad mode and only start it."""
     out = Probe()
     with tempfile.TemporaryDirectory(prefix="comp-arch-", ignore_cleanup_errors=True) as tmp:
-        home, user, work = Path(tmp) / "comp-home", Path(tmp) / "user", Path(tmp) / "work"
-        for d in (home, user, work):
-            d.mkdir()
-        env = {k: v for k, v in os.environ.items() if not k.startswith("COMP_")}
-        env.update(
-            COMP_APP_HOME=str(home), COMP_APP_UI="headless", USERPROFILE=str(user), HOME=str(user),
-            PYTHONPATH=str(f.path), PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1",
-        )
-        err_path = Path(tmp) / "stderr.txt"
-        with open(err_path, "wb") as err:
-            proc = subprocess.Popen(
-                [sys.executable, "-P", "-c", _PROBE_CODE, f.package, str(work)],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=env, cwd=tmp,
-            )
-            try:
-                lines = _talk(proc, f, out)
-                try:
-                    proc.stdin.close()  # type: ignore[union-attr]
-                except OSError:
-                    pass  # already gone; `error` says so
-                try:
-                    proc.wait(EXIT_TIMEOUT)
-                except subprocess.TimeoutExpired:
-                    out.exited = False
-            finally:
-                if proc.poll() is None:
-                    proc.kill()  # only the process started above
-                    proc.wait()
-            try:
-                while (raw := lines.get(timeout=EXIT_TIMEOUT)) is not None:  # buffered output arrives at exit
-                    _parse_rpc(raw, out)
-            except queue.Empty:
-                out.exited = False  # a child process still holds stdout
-        if out.error:
-            tail = err_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1:]
-            out.error += f"（stderr: {tail[0][:300]}）" if tail else ""
+        work = Path(tmp) / "work"
+        work.mkdir()
+        home = _run_session(f, out, Path(tmp) / "a", ["--workspace", str(work)], _ask_everything)
         logs = [p.read_text(encoding="utf-8", errors="replace") for p in home.rglob("app.jsonl")]
         out.log_reached = any("ARCHITECTURE_PROBE" in t for t in logs)
-        out.touched_user_home = (user / ".comp-apps").exists()
         out.workspace_files = tuple(sorted(p.relative_to(work).as_posix() for p in work.rglob("*") if p.is_file()))
+        if not out.error:
+            home = _run_session(f, out, Path(tmp) / "b", ["--scratchpad"], _ask_nothing)
+            # The SDK keeps a history folder for every document that was ever opened.
+            out.scratchpad_docs = len(list(home.glob(f"{f.name}/data/scribe/history/*")))
     return out
+
+
+def _run_session(f: Folder, out: Probe, tmp: Path, where: list[str], talk: Callable[..., None]) -> Path:
+    """One stdio session from start to exit in its own empty user folder. Returns its COMP_APP_HOME."""
+    home, user = tmp / "comp-home", tmp / "user"
+    home.mkdir(parents=True)
+    user.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COMP_")}
+    env.update(
+        COMP_APP_HOME=str(home), COMP_APP_UI="headless", USERPROFILE=str(user), HOME=str(user),
+        PYTHONPATH=str(f.path), PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1",
+    )
+    err_path = tmp / "stderr.txt"
+    with open(err_path, "wb") as err:
+        proc = subprocess.Popen(
+            [sys.executable, "-P", "-c", _PROBE_CODE, f.package, *where],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=env, cwd=tmp,
+        )
+        try:
+            lines = _talk(proc, f, out, talk)
+            try:
+                proc.stdin.close()  # type: ignore[union-attr]
+            except OSError:
+                pass  # already gone; `error` says so
+            try:
+                proc.wait(EXIT_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                out.exited = False
+        finally:
+            if proc.poll() is None:
+                proc.kill()  # only the process started above
+                proc.wait()
+        try:
+            while (raw := lines.get(timeout=EXIT_TIMEOUT)) is not None:  # buffered output arrives at exit
+                _parse_rpc(raw, out)
+        except queue.Empty:
+            out.exited = False  # a child process still holds stdout
+    if out.error:
+        tail = err_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1:]
+        out.error += f"（stderr: {tail[0][:300]}）" if tail else ""
+    out.touched_user_home = out.touched_user_home or (user / ".comp-apps").exists()
+    return home
+
+
+def _ask_everything(ask: Callable[..., dict[str, Any]], f: Folder, out: Probe) -> None:
+    out.tools = tuple(t["name"] for t in ask(2, "tools/list", {}).get("tools", []))
+    contents = ask(3, "resources/read", {"uri": f"comp://{f.name}/guide"}).get("contents", [])
+    out.guide = "\n".join(str(c.get("text", "")) for c in contents)
+
+
+def _ask_nothing(ask: Callable[..., dict[str, Any]], f: Folder, out: Probe) -> None:
+    """Initialize only; `on_start` has finished by the time the app answers."""
 
 
 def _parse_rpc(raw: bytes, out: Probe) -> dict[str, Any] | None:
@@ -816,8 +840,10 @@ def _parse_rpc(raw: bytes, out: Probe) -> dict[str, Any] | None:
     return None
 
 
-def _talk(proc: subprocess.Popen[bytes], f: Folder, out: Probe) -> "queue.Queue[bytes | None]":
-    """Initialize, list tools and read the guide. Returns the queue of stdout lines still to come."""
+def _talk(
+    proc: subprocess.Popen[bytes], f: Folder, out: Probe, talk: Callable[..., None]
+) -> "queue.Queue[bytes | None]":
+    """Initialize, then let `talk` ask its questions. Returns the queue of stdout lines still to come."""
     lines: queue.Queue[bytes | None] = queue.Queue()
 
     def pump() -> None:
@@ -851,9 +877,7 @@ def _talk(proc: subprocess.Popen[bytes], f: Folder, out: Probe) -> "queue.Queue[
             "clientInfo": {"name": "check-architecture", "version": "1"},
         })
         send({"method": "notifications/initialized"})
-        out.tools = tuple(t["name"] for t in ask(2, "tools/list", {}).get("tools", []))
-        contents = ask(3, "resources/read", {"uri": f"comp://{f.name}/guide"}).get("contents", [])
-        out.guide = "\n".join(str(c.get("text", "")) for c in contents)
+        talk(ask, f, out)
     except queue.Empty:
         out.error = f"{PROBE_TIMEOUT:.0f} 秒以内に応答しませんでした"
     except (RuntimeError, OSError) as exc:
@@ -874,6 +898,8 @@ def judge_probe(f: Folder, probe: Probe) -> Iterator[Violation]:
     if probe.workspace_files:
         names = "・".join(probe.workspace_files[:3])
         yield f.at("M06", app_py, 1, f"起動しただけで作業フォルダーにファイルを作っています: {names}")
+    if probe.scratchpad_docs:
+        yield f.at("M06", app_py, 1, "スクラッチパッドで、起動しただけで文書を作っています")
     if len(probe.tools) > MAX_TOOLS:
         yield f.at("M05", app_py, 1, f"MCP ツールが {len(probe.tools)} 本あります（上限 {MAX_TOOLS}）")
     skill_text = _read(skill) if skill.is_file() else ""

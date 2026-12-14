@@ -1,6 +1,7 @@
 """The public `comp_sdk` surface the companions build on, driven through a real stdio MCP process and its GUI."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -181,6 +182,17 @@ async def test_existing_documents_are_left_for_the_user_to_pick(launch):
         assert (await app.ai("read"))["doc"] is None
         assert app.docs() == ["前からある"]
         assert app.log() == ["STARTED", "FIRST_USE none"]
+
+
+@pytest.mark.asyncio
+async def test_one_first_document_for_simultaneous_calls_from_two_hosts(launch):
+    async with launch() as owner, launch() as second:
+        results = await asyncio.gather(
+            owner.ai("read"), second.ai("read"), owner.gui("read"), owner.gui("docs", action="list"), second.ai("info")
+        )
+        assert [r["doc"]["name"] for r in results[:3]] == [FIRST] * 3
+        assert owner.docs() == [FIRST]
+        assert owner.log().count(f"FIRST_USE {FIRST}") == 1
 
 
 @pytest.mark.asyncio

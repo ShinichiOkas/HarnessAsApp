@@ -64,7 +64,7 @@ logger = logging.getLogger(__name__)
 def build_app(environ=None, root=None) -> App:
     app = App(root or Path(__file__).resolve().parent.parent, environ=environ)
     app.gui("web", open_on_start=False)
-    app.whiteboard(**MB.whiteboard_kwargs(format="comp-demo/1", scratchpad="docs"))
+    app.whiteboard(first_doc="無題", **MB.whiteboard_kwargs(format="comp-demo/1", scratchpad="docs"))
     app.expertise(name="demo", system=SYSTEM, knowledge_dir="comp_demo_app/expertise")
     return app
 '''
@@ -285,7 +285,7 @@ def test_runtime_probe_reads_a_real_session(repo):
     assert probe.error == ""
     assert set(probe.tools) == {f"comp_demo_{t}" for t in COMMON_TOOLS}
     assert probe.exited and not probe.bad_stdout and not probe.touched_user_home
-    assert not {"M04", "M05", "M06", "E01", "P01"} & {v.rule for v in C.judge_probe(f, probe)}
+    assert list(C.judge_probe(f, probe)) == []
 
 
 def test_m04_stdout_noise(repo):
@@ -306,25 +306,34 @@ def test_m05_tool_without_prefix_and_description(repo):
 
 def test_e01_rule_text_missing_from_the_guide(repo):
     _write(repo, "comp-demo/comp_demo_app/expertise/rules/unused.md", "- どこにも載らない作法\n")
+    _swap(APP, ', knowledge_dir="comp_demo_app/expertise"', "")(repo)
     assert "E01" in _probe_rules(repo)
 
 
-def test_p04_passes_once_module_loggers_share_the_handlers(repo):
-    assert "P04" in _probe_rules(repo)
+def test_p04_module_logger_cut_off_from_the_file(repo):
     _swap(APP, "    return app\n", (
-        "\n    @app.on_start\n    async def wire():\n"
-        "        for h in logging.getLogger('comp.' + app.id).handlers:\n"
-        "            logging.getLogger('comp_demo_app').addHandler(h)\n\n    return app\n"
+        "\n    @app.on_start\n    def cut():\n"
+        "        logging.getLogger('comp_demo_app').handlers.clear()\n\n    return app\n"
     ))(repo)
-    assert "P04" not in _probe_rules(repo)
+    assert "P04" in _probe_rules(repo)
 
 
 def test_m06_start_writes_into_the_workspace(repo):
     _swap(APP, "    return app\n", (
         "\n    @app.on_start\n    async def first():\n"
-        "        (Path(app.workspace_dir) / 'first.md').write_text('x')\n\n    return app\n"
+        "        if app.workspace_dir:\n            (app.workspace_dir / 'first.md').write_text('x')\n\n    return app\n"
     ))(repo)
     assert "M06" in _probe_rules(repo)
+
+
+def test_m06_start_creates_a_scratchpad_document(repo):
+    _swap(APP, "    return app\n", (
+        "\n    @app.on_start\n    async def first():\n"
+        "        if app.workspace_dir is None:\n            await app.home.new_doc('first')\n\n    return app\n"
+    ))(repo)
+    f = _demo(repo)
+    found = [v.message for v in C.judge_probe(f, C.probe_app(f)) if v.rule == "M06"]
+    assert found == ["スクラッチパッドで、起動しただけで文書を作っています"]
 
 
 @pytest.mark.parametrize("rule,change", [
