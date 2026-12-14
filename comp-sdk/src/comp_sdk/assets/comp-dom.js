@@ -1,0 +1,20 @@
+/* comp-dom.js — DOM を組み立てる小さな口。`CompDom.el('div', { class: 'x', text: '…', hidden: true }, [子, '文字'])`
+ * 値が undefined・null・false の属性は付けない。true は空の属性にする。文字は必ずテキストとして入る。 */
+(function (global) {
+    'use strict';
+
+    function el(tag, attrs, kids) {
+        var node = document.createElement(tag);
+        Object.keys(attrs || {}).forEach(function (k) {
+            var v = attrs[k];
+            if (v === undefined || v === null || v === false) return;
+            if (k === 'class') node.className = v;
+            else if (k === 'text') node.textContent = v;
+            else node.setAttribute(k, v === true ? '' : String(v));
+        });
+        (kids || []).forEach(function (c) { if (c) node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+        return node;
+    }
+
+    global.CompDom = { el: el };
+})(window);

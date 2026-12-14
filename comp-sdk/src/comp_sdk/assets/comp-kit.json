@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "UI kit catalog for comp-sdk companion apps. The SDK serves only the paths listed in 'files' (GET /_sdk/kit/<path>) and injects 'inject' at the top of <head> in this order (.css -> <link>, .js -> <script>). Group 'base' is always injected; 'md', 'canvas' and 'scribe' only when the manifest declares them in ui.kit. Group 'scribe' carries the md files too, and 'scribe_protocol' is the shell-SDK contract number. Paths are relative to comp_sdk/assets/.",
+  "about": "UI kit catalog for comp-sdk companion apps. The SDK serves only the paths listed in 'files' (GET /_sdk/kit/<path>) and injects 'inject' at the top of <head> in this order (.css -> <link>, .js -> <script>). Group 'base' is always injected; 'md', 'canvas', 'scribe' and 'md-editor' only when the manifest declares them in ui.kit. Group 'scribe' carries the md files too, 'md-editor' (the face of a markdown_board companion) is listed after 'scribe', and 'scribe_protocol' is the shell-SDK contract number. Paths are relative to comp_sdk/assets/.",
   "groups": {
     "base": {
       "always": true,
@@ -103,6 +103,19 @@
         "katex/fonts/KaTeX_Typewriter-Regular.woff2",
         "comp-scribe.css",
         "comp-scribe.js"
+      ]
+    },
+    "md-editor": {
+      "always": false,
+      "inject": [
+        "comp-dom.js",
+        "comp-md-editor.css",
+        "comp-md-editor.js"
+      ],
+      "files": [
+        "comp-dom.js",
+        "comp-md-editor.css",
+        "comp-md-editor.js"
       ]
     }
   }
