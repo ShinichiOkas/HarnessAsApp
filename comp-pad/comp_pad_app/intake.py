@@ -194,7 +194,9 @@ class Intake:
 
     async def _start(self) -> None:
         for item in self.pending.restore():
-            if item.converting:
+            if item.converting and self.files.text(item.path):  # 読み終えた直後に落ちた。AI が読んだ物をもう一度読まない
+                self.pending.converted(item.path)
+            elif item.converting:
                 self._spawn(self._convert(item.path), f"read {item.filename}")
         self._spawn(self._expire(), "expire pending attachments")
 

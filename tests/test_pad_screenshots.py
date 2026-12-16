@@ -396,6 +396,52 @@ async def test_an_empty_answer_is_read_here_and_a_late_one_replaces_it(box):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["読み取りの最中", "頼む直前", "頼めなかった時", "読み直しの最中"])
+async def test_what_the_ai_wrote_meanwhile_is_not_replaced(box, monkeypatch, when):
+    """取り込みの一覧を見た AI は、頼まれる前に書くことがある。後から終わったアプリの OCR で消さない。"""
+    app, i = box
+    here = texts.reading.read_file  # アプリの中の OCR の代わり
+
+    async def ai_writes() -> None:
+        assert (await i.texts.write(A_PNG, "AI が読んだ"))["ok"]
+
+    async def read_file(path, ocr, *, ask_ai):
+        got = await here(path, ocr, ask_ai=ask_ai)
+        if when != "頼めなかった時":
+            await ai_writes()
+        return got
+
+    async def told_nobody(message, **_kw):
+        app.told.append(message)
+        if when == "頼めなかった時":
+            await ai_writes()
+        return {"ok": False, "listening": False}
+
+    monkeypatch.setattr(texts.reading, "read_file", read_file)
+    monkeypatch.setattr(app, "notify_agent", told_nobody)
+    monkeypatch.setattr(texts, "ANSWER_WAIT", 0.05)
+    app.state = "listening" if when in ("頼む直前", "頼めなかった時") else ""
+    await (i.texts.reread([A_PNG], "windows") if when == "読み直しの最中" else i.texts.read(A_PNG))
+    assert i.files.text(A_PNG) == "AI が読んだ"
+    if when == "頼む直前":
+        assert app.told == []  # もう読めた物を頼まない
+
+
+@pytest.mark.asyncio
+async def test_an_image_read_just_before_the_app_was_killed_is_not_read_again(box):
+    app, i = box
+    i.pending.add("スクリーンショット", "a.png", A_PNG, datetime.now().astimezone())
+    await i.texts.write(A_PNG, "AI が読んだ")  # 「読み取りが終わった」と記録する前に落ちる
+    again = intake.Intake(app)
+    await again._start()
+    await asyncio.sleep(0)
+    assert [i.converting for i in again.pending.items()] == [False] and len(again._tasks) == 1  # 期限の見回りだけ
+    assert again.files.text(A_PNG) == "AI が読んだ"
+    for task in again._tasks:
+        task.cancel()
+
+
+@pytest.mark.asyncio
 async def test_rereading_picks_images_by_day_and_by_missing_text(box, monkeypatch):
     app, i = box
     day = app.data_dir / "attachments"

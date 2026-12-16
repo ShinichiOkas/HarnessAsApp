@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -30,33 +33,60 @@ _BROKEN = re.compile(r"""\{\}$|\{['"]statusCode['"]""")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
+@dataclass
+class _Run:
+    """アプリが 1 枚を読んでいる間。その間に AI が書けば `by_ai` が立ち、アプリは読んだ物を捨てる。"""
+
+    original: Path
+    by_ai: bool = False
+
+
 class Texts:
     def __init__(self, app: App, files: Attachments, settings: Settings) -> None:
         self._app = app
         self._files = files
         self._settings = settings
         self._asked: dict[str, asyncio.Future[bool]] = {}
+        self._runs: list[_Run] = []
+        self._saving = asyncio.Lock()
         self._ai_silent = False
 
     # ------------------------------------------------------------ 読む
     async def read(self, path: str) -> None:
         """取り込んだ 1 件を文字にする。画像は、設定が vision で AI がいれば AI に頼み、だめなら Windows の OCR で読む。"""
         original = self._files.resolve(path)
+        path = self._files.relative(original)
         ocr = self._settings.ocr()
-        got = await reading.read_file(original, ocr, ask_ai=self._ai_is_there())
-        if got.status == reading.ASK_AI:
-            answer: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
-            self._asked[path] = answer
-            try:
-                if await self._ask(path, answer):
-                    return
-                got = await reading.read_file(original, ocr, ask_ai=False)
-                if answer.done() and answer.result():
-                    return  # 待つのをやめた後に届いた
-            finally:
-                self._asked.pop(path, None)
-        if got.status == reading.READ:
-            await asyncio.to_thread(self._save, original, got.text)
+        with self._reading(original) as run:
+            got = await reading.read_file(original, ocr, ask_ai=self._ai_is_there())
+            if run.by_ai:
+                return  # 頼む前に書いてくれた
+            if got.status == reading.ASK_AI:
+                answer: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+                self._asked[path] = answer
+                try:
+                    if await self._ask(path, answer):
+                        return
+                    got = await reading.read_file(original, ocr, ask_ai=False)
+                finally:
+                    self._asked.pop(path, None)
+            if got.status == reading.READ:
+                await self._keep(run, got.text)
+
+    @contextlib.contextmanager
+    def _reading(self, original: Path) -> Iterator[_Run]:
+        run = _Run(original)
+        self._runs.append(run)
+        try:
+            yield run
+        finally:
+            self._runs.remove(run)
+
+    async def _keep(self, run: _Run, text: str) -> None:
+        """アプリが読んだ文字を残す。読んでいる間に AI が書いていれば、そちらを残す。"""
+        async with self._saving:
+            if not run.by_ai:
+                await asyncio.to_thread(self._save, run.original, text)
 
     def _ai_is_there(self) -> bool:
         """頼めば答えそうか。待ち受け中か、直前まで働いていて、次の待ち受けで受け取りそうか。"""
@@ -85,7 +115,10 @@ class Texts:
         path = self._files.relative(original)
         got = reading.from_ai(text)
         if got.status == reading.READ:
-            await asyncio.to_thread(self._save, original, got.text)
+            async with self._saving:
+                await asyncio.to_thread(self._save, original, got.text)
+                for run in self._runs:
+                    run.by_ai = run.by_ai or run.original == original
         self._ai_silent = False
         answer = self._asked.get(path)
         if answer is not None and not answer.done():
@@ -124,10 +157,11 @@ class Texts:
         failed = []
         for path in paths:
             original = self._image(path)
-            got = await reading.read_file(original, ocr, ask_ai=False)
-            if got.status == reading.READ:
-                await asyncio.to_thread(self._save, original, got.text)
-            else:
+            with self._reading(original) as run:
+                got = await reading.read_file(original, ocr, ask_ai=False)
+                if got.status == reading.READ:
+                    await self._keep(run, got.text)
+            if got.status != reading.READ:
                 failed.append(f"{original.name}（{got.reason}）")
         more = f" ほか {len(failed) - 3} 件" if len(failed) > 3 else ""
         await self._app.notify_agent(
