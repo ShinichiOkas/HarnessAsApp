@@ -24,7 +24,8 @@
         ui.engine.value = s.ocr_engine;
         ui.ndl.value = s.ndlocr_dir;
         ui.state.textContent = watchState(s);
-        ui.ndlState.textContent = s.ndlocr_ready ? '使えます。' : s.ndlocr_dir ? 'この場所に NDLOCR-Lite がありません。' : '';
+        ui.ndlState.textContent = s.ndlocr_ready ? '使えます。' : s.ndlocr_dir ? 'この場所に NDLOCR-Lite がありません。Windows の OCR で読みます。'
+            : '置き場所を決めるまでは、Windows の OCR で読みます。';
         engineChanged();
     }
 
