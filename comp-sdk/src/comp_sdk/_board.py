@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ._history import VersionFiles, read_version, remove_versions
 from ._outside import Doubt, Origin, OutsideMerge, file_bytes, find_origin, leaning, protected
 from ._ports import Clock, Pulse
 from ._types import (
@@ -83,6 +84,7 @@ class _Open:
     updated_by: Author | None
     updated_at: str | None
     hist_dir: Path
+    versions: VersionFiles
     index: dict[int, Change] = field(default_factory=dict)
     saved: SaveState = field(default_factory=SaveState)
     readonly: bool = False
@@ -188,10 +190,8 @@ class Board:
             return None
         data = st.pending.get(revision)
         if data is None:
-            p = st.hist_dir / f"{revision}.json"
-            try:
-                data = p.read_bytes()
-            except OSError:
+            data = read_version(st.hist_dir, revision)
+            if data is None:
                 return None
         try:
             return self._spec.load_fn(data)
@@ -249,7 +249,7 @@ class Board:
 
             data = spec.dump_fn(doc)
             last = max(index) if index else 0
-            same = last > 0 and await asyncio.to_thread(_same_bytes, hist / f"{last}.json", data)
+            same = last > 0 and await asyncio.to_thread(read_version, hist, last) == data
             at = iso_at(now)
             if same:
                 revision = last
@@ -271,6 +271,7 @@ class Board:
                 updated_by=updated_by,
                 updated_at=updated_at,
                 hist_dir=hist,
+                versions=VersionFiles(hist),
                 index=index,
             )
             if not same:
@@ -758,7 +759,7 @@ class Board:
             line["note"] = note
         async with self._hist_lock:
             try:
-                await asyncio.to_thread(_write_version_files, st.hist_dir, c.revision, data, line)
+                await asyncio.to_thread(_write_version_files, st.hist_dir, st.versions, c.revision, data, line)
             except OSError as exc:
                 self._log.warning(
                     "board: could not write history rev %s of doc %s (%s); keeping in memory",
@@ -876,31 +877,18 @@ def _load_and_prune(hist: Path, keep_revisions: int, keep_days: int, now: float)
             keep.add(r)
     gone = [r for r in revs if r not in keep]
     if gone or broken:
-        for r in gone:
-            try:
-                (hist / f"{r}.json").unlink(missing_ok=True)
-            except OSError:
-                pass
+        if gone:
+            remove_versions(hist, keep)
         tmp = idx.with_name(INDEX_FILE + ".tmp")
         tmp.write_text("".join(lines[r] + "\n" for r in sorted(keep)), encoding="utf-8")
         os.replace(tmp, idx)
     return {r: changes[r] for r in sorted(keep)}, len(gone), broken
 
 
-def _same_bytes(p: Path, data: bytes) -> bool:
-    try:
-        return p.read_bytes() == data
-    except OSError:
-        return False
-
-
-def _write_version_files(hist: Path, revision: int, data: bytes | None, line: dict[str, Any]) -> None:
+def _write_version_files(hist: Path, versions: VersionFiles, revision: int, data: bytes | None, line: dict[str, Any]) -> None:
     hist.mkdir(parents=True, exist_ok=True)
     if data is not None:
-        p = hist / f"{revision}.json"
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_bytes(data)
-        os.replace(tmp, p)
+        versions.write(revision, data)
     with open(hist / INDEX_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(line, ensure_ascii=False) + "\n")
 
