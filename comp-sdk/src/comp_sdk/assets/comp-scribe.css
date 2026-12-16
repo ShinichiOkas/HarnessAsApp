@@ -276,6 +276,22 @@
   .ms-shell .ms-titlebar-sub .ms-home { display: none; }
 }
 
+/* ── たたんだ殻（scribe.panels: folded）。窓の全部を盤に使い、区画は ☰ で上に重ねて開く ── */
+.ms-shell .ms-title-app { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.ms-shell .ms-fold-btn { position: relative; flex-shrink: 0; border-color: transparent; background: transparent; }
+.ms-shell .ms-fold-btn.ms-unread::after, .ms-shell .ms-fold-btn.ms-trouble::after { content: ""; position: absolute; right: 0; top: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.ms-shell .ms-fold-btn.ms-trouble::after { background: var(--err-strong); }
+.ms-shell.ms-folded .ms-rail, .ms-shell.ms-folded .ms-resizer-r { display: none; }
+.ms-shell.ms-folded .ms-right { display: none; position: absolute; right: 0; top: 0; bottom: 0; width: min(400px, 100%) !important; z-index: 100; box-shadow: var(--shadow-modal); }
+.ms-shell.ms-folded.ms-right-open .ms-right { display: flex; }
+.ms-shell.ms-folded .ms-fold-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--chrome-bg); position: relative; z-index: 5; }
+.ms-shell.ms-folded .ms-fold-head .ms-titlebar-sub { flex: 1 1 100%; min-width: 0; }
+.ms-shell.ms-folded .ms-fold-head .ms-hud { position: static; box-shadow: none; padding: 0; border: none; background: transparent; }
+.ms-shell.ms-folded .ms-fold-head .ms-presence { flex-wrap: wrap; }
+.ms-shell.ms-folded :is(.ms-fold-head .ms-rev, .ms-hint, .ms-statusbar:has(.connected)) { display: none; }
+.ms-shell.ms-folded .ms-fold-head .ms-presence:empty { display: none; }
+.ms-shell.ms-folded .ms-fold-head .ms-menu { right: auto; left: 0; }
+
 /* ── 問いの窓 ── */
 .ms-shell .ms-backdrop { position: absolute; inset: 0; z-index: 600; display: grid; place-items: center; background: var(--overlay-soft); }
 .ms-shell .ms-modal {

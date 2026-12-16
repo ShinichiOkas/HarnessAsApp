@@ -19,7 +19,8 @@ BACKGROUND_RE = re.compile(r"^#[0-9A-Fa-f]{6}\Z")
 
 REQUIRED_KEYS: tuple[str, ...] = ("format", "id", "label", "version", "entry")
 UI_KEYS = frozenset({"kit", "scribe", "window"})
-UI_SCRIBE_KEYS = frozenset({"layout"})
+UI_SCRIBE_KEYS = frozenset({"layout", "panels"})
+SCRIBE_PANELS: tuple[str, ...] = ("open", "folded")
 WINDOW_KEYS = frozenset(
     {"width", "height", "frameless", "transparent", "background", "on_top", "min_size", "drag_region"}
 )
@@ -81,6 +82,7 @@ class Manifest:
     requires_python: str = ""
     ui_kit: tuple[str, ...] = ()
     ui_scribe_layout: str = ""
+    ui_scribe_panels: str = "open"
     window_width: int = DEFAULT_WINDOW_WIDTH
     window_height: int = DEFAULT_WINDOW_HEIGHT
     window_frameless: bool = False
@@ -104,7 +106,7 @@ class Manifest:
             },
         }
         if self.ui_scribe_layout:
-            out["scribe"] = {"layout": self.ui_scribe_layout}
+            out["scribe"] = {"layout": self.ui_scribe_layout, "panels": self.ui_scribe_panels}
         return out
 
 
@@ -178,9 +180,9 @@ def _validate_window(win: Any) -> dict[str, Any]:
     return out
 
 
-def _validate_ui(ui: Any) -> tuple[tuple[str, ...], str, dict[str, Any]]:
+def _validate_ui(ui: Any) -> tuple[tuple[str, ...], str, str, dict[str, Any]]:
     if ui is None:
-        return (), "", _validate_window(None)
+        return (), "", "open", _validate_window(None)
     if not isinstance(ui, dict):
         raise ManifestError("ui must be a JSON object", "ui")
     unknown = set(ui) - UI_KEYS
@@ -196,7 +198,7 @@ def _validate_ui(ui: Any) -> tuple[tuple[str, ...], str, dict[str, Any]]:
         raise ManifestError('ui.kit must be a list of distinct group names (e.g. ["scribe", "canvas"])', "ui")
     kit = tuple(g for g in kit_raw if g != "base")
 
-    scribe_layout = ""
+    scribe_layout, scribe_panels = "", "open"
     if "scribe" in ui and ui["scribe"] is not None:
         sc = ui["scribe"]
         if not isinstance(sc, dict):
@@ -208,9 +210,14 @@ def _validate_ui(ui: Any) -> tuple[tuple[str, ...], str, dict[str, Any]]:
         if layout not in SCRIBE_LAYOUTS:
             raise ManifestError(f"ui.scribe.layout must be one of {list(SCRIBE_LAYOUTS)}", "ui")
         scribe_layout = str(layout)
+        scribe_panels = sc.get("panels", "open")
+        if scribe_panels not in SCRIBE_PANELS:
+            raise ManifestError(f"ui.scribe.panels must be one of {list(SCRIBE_PANELS)}", "ui")
+        if scribe_panels == "folded" and scribe_layout != "document":
+            raise ManifestError('ui.scribe.panels: "folded" requires ui.scribe.layout: "document"', "ui")
 
     win = _validate_window(ui.get("window"))
-    return kit, scribe_layout, win
+    return kit, scribe_layout, scribe_panels, win
 
 
 def validate_manifest(data: Any, root: Path) -> Manifest:
@@ -257,7 +264,7 @@ def validate_manifest(data: Any, root: Path) -> Manifest:
     else:
         req_py = ""
 
-    kit, scribe_layout, win = _validate_ui(data.get("ui"))
+    kit, scribe_layout, scribe_panels, win = _validate_ui(data.get("ui"))
 
     return Manifest(
         root=Path(root).resolve(),
@@ -271,6 +278,7 @@ def validate_manifest(data: Any, root: Path) -> Manifest:
         requires_python=req_py.strip(),
         ui_kit=kit,
         ui_scribe_layout=scribe_layout,
+        ui_scribe_panels=scribe_panels,
         window_width=win["width"],
         window_height=win["height"],
         window_frameless=win["frameless"],

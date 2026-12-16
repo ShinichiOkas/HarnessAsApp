@@ -74,6 +74,7 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | 盤とは別の成果物ファイル | `app.artifacts`。読む直前に `look = app.artifacts.look(path)`、読めたら `accept(look)`（外で変わっていたら真）。自分で書くときは `with app.artifacts.writing(path):` で囲む。気づき方は、呼ばれたときに見る `check(path, read, busy=)` か、見回り続ける `follow(current, read, every=2.0)` のどちらか |
 | ファイルを書く | `comp_sdk.files` の `write_json(path, obj)`・`write_atomic(path, data)`、ライブラリに書かせるときは `with replacing(path) as tmp:`（どれも、途中で失敗しても前のファイルが残る）。丸ごと入れ替える前の版は `keep_generation(path, folder, keep=)` で残す。書き出しは `export_target(path, suffix)`・`write_export(target, data)`・`safe_stem(name, default)`。行き先の指定が無ければ `app.home.write_export(名前, data)`（住み家の `exports/`。フォルダーごと書き出すときの場所は `app.home.exports_dir`） |
 | Markdown のアプリ | `comp_sdk.markdown_board`（`whiteboard_kwargs(format=, scratchpad=)` ほか）、`comp_sdk.markdown_app` の `MarkdownFiles(app, max_bytes=, encode=None, decode=None)`（`.export(path="")`・`.sync(source_path)`）・`expertise_kwargs(package, name=, system=, ops_notes=)`・`op_json(op)` |
+| 窓の小さい画面 | `comp_app.json` の `ui.scribe` に `"panels": "folded"`（文書の型だけ）。会話・履歴・資料・文書の操作が右上の ☰ の中に入り、窓のすべてを盤に使える。タイトルバーの空きは `CompScribe.mount` の `titlebar(el)` で使う |
 | Markdown の画面 | `comp_app.json` の `ui.kit` に `md-editor` を足すと使える。`CompMdEditor.create({...})` の `render` と `highlight` を `CompScribe.mount` に渡す |
 | 頁の小物 | `CompDom.el`（要素を組み立てる）・`CompDom.esc`（HTML に埋め込む）・`CompDom.toast`（少しの間だけ出る知らせ。残す知らせは `CompScribe.say`） |
 | 画面 | `CompScribe.mount`・`write`・`busy`・`select`・`say`・`refresh`、`CompClient.callTool`・`dialog`・`window` |

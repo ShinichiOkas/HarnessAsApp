@@ -515,6 +515,7 @@ class App:
             "scribe": {
                 "protocol": default_kit().scribe_protocol if "scribe" in m.ui_kit else SCRIBE_PROTOCOL,
                 "layout": layout,
+                "panels": m.ui_scribe_panels,
                 "prefix": m.tool_prefix,
             },
             "agent_label": self._expertise.name if self._expertise is not None else "AI",

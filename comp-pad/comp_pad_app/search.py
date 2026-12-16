@@ -16,6 +16,8 @@ _MONTH = re.compile(r"\d{4}-\d{2}")
 #: AI に渡す盤の要約に載せる件数。全部は `comp_pad_entries` で読む
 _LLM_UNSORTED = 50
 _LLM_RECENT = 20
+#: 未分類のメモ 1 件を要約に載せる字数。本文の長さに上限は無いので、長い物は focus で読む
+_LLM_TEXT = 4_000
 
 
 def split_terms(query: str) -> list[str]:
@@ -68,8 +70,15 @@ def search(
     }
 
 
+def _head(entry: dict[str, Any]) -> str:
+    text = entry["text"]
+    if len(text) <= _LLM_TEXT:
+        return text
+    return f"{text[:_LLM_TEXT]}…\n（全 {len(text)} 字。続きは comp_pad_read(focus='{entry['id']}') で読む）"
+
+
 def render_for_llm(doc: dict[str, Any], focus: str = "") -> str:
-    """AI に渡す要約: 既にあるカテゴリ、未分類のメモ（全文）、最近のメモ。"""
+    """AI に渡す要約: 既にあるカテゴリ、未分類のメモ、最近のメモ。"""
     entries = doc["entries"]
     picked = next((e for e in entries if focus and e["id"] == focus), None)
     if picked is not None:
@@ -79,7 +88,7 @@ def render_for_llm(doc: dict[str, Any], focus: str = "") -> str:
     lines = [f"メモ箱: {len(entries)} 件（未分類 {len(unsorted)} 件）", "既存カテゴリ: " + ("・".join(names) or "まだ無し")]
     if unsorted:
         lines.append("\n## 未分類（仕分け待ち・古い順）")
-        lines += [f"- [{e['id']}] {e['at']}\n  " + e["text"].replace("\n", "\n  ") for e in unsorted[:_LLM_UNSORTED]]
+        lines += [f"- [{e['id']}] {e['at']}\n  " + _head(e).replace("\n", "\n  ") for e in unsorted[:_LLM_UNSORTED]]
         if len(unsorted) > _LLM_UNSORTED:
             lines.append(f"（ほか {len(unsorted) - _LLM_UNSORTED} 件。comp_pad_entries(category='{INBOX}') で読む）")
     recent = [e for e in reversed(entries) if e["category"] != INBOX][:_LLM_RECENT]

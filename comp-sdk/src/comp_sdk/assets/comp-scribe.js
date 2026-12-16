@@ -7,10 +7,13 @@
  * 区画の配置（/_sdk/app.json の scribe.layout）:
  *   図の型（canvas）   左＝パレット｜中央＝盤（上）＋会話（下）｜右＝タブ［プロパティ・資料・履歴］
  *   文書の型（document）左＝資料｜中央＝盤｜右＝タブ［会話・履歴］
+ *   文書の型で scribe.panels が folded のときは、窓のすべてを盤に使う。会話・履歴・資料・文書の操作は
+ *   右上の ☰ で開く区画に入る（窓が小さいアプリ向け）。タイトルバーの空きは titlebar(el) でアプリが使う
  *
  * 公開 API (window.CompScribe):
  *   CompScribe.mount({ render(el, doc, changes, opts), highlight(keys), palette(el),
- *                      inspector(el, selection), legend: [...], tabs: [...], zoom: {...} })
+ *                      inspector(el, selection), legend: [...], tabs: [...], zoom: {...},
+ *                      titlebar(el) })
  *   await CompScribe.write(ops, {note})
  *   CompScribe.busy(true|false)
  *   CompScribe.select(selection)  // プロパティ更新 ＋ docs(action:'select') でサーバーへ選択同期
@@ -280,6 +283,7 @@
       || (this.app.ui && this.app.ui.scribe && this.app.ui.scribe.layout)
       || 'canvas';
     this.layout = lay === 'document' ? 'document' : 'canvas';
+    this.folded = this.layout === 'document' && !!this.app.scribe && this.app.scribe.panels === 'folded';
     this.agentLabel = (this.app && typeof this.app.agent_label === 'string' && this.app.agent_label.trim())
       || this.opts.agentLabel
       || WHO.agent;
@@ -328,13 +332,13 @@
 
   // ---- 5.1 骨組み
   Shell.prototype.build = function (root) {
-    var self = this, o = this.opts, canvas = this.layout === 'canvas';
+    var self = this, o = this.opts, canvas = this.layout === 'canvas', folded = this.folded;
     var appId = this.app.id || 'app';
     this.key = function (k) { return 'comp-scribe:' + appId + ':' + k; };
 
     this.el = {};
     var E = this.el;
-    E.logo = h('span', { class: 'titlebar-logo', text: ((this.app.icon ? this.app.icon + ' ' : '') + (this.app.label || appId)) });
+    E.logo = h('span', { class: 'titlebar-logo', text: ((this.app.icon ? this.app.icon + ' ' : '') + ((!folded && this.app.label) || appId)) });
     E.docName = h('span', { class: 'ms-doc-name' });
     E.home = h('span', { class: 'ms-home' });
     E.saveDot = h('span', { class: 'status-dot' });
@@ -355,15 +359,18 @@
     });
     E.menuBtn = h('button', { class: 'ms-btn', text: '文書 ▾', 'aria-haspopup': 'menu', onclick: function (e) { e.stopPropagation(); self.toggleMenu(); } });
     E.menu = h('div', { class: 'ms-menu', role: 'menu', hidden: true });
-    var titlebar = h('header', { class: 'titlebar ms-titlebar' }, [
-      E.logo,
-      h('div', { class: 'titlebar-sub ms-titlebar-sub' }, [E.docName, E.home, E.save]),
-      E.presence,
-      h('div', { class: 'ms-title-actions' }, [
-        E.themeBtn,
-        h('div', { class: 'ms-menu-wrap' }, [E.menuBtn, E.menu]),
-      ]),
+    var docLine = h('div', { class: 'titlebar-sub ms-titlebar-sub' }, [E.docName, E.home, E.save]);
+    var actions = h('div', { class: 'ms-title-actions' }, [
+      E.themeBtn,
+      h('div', { class: 'ms-menu-wrap' }, [E.menuBtn, E.menu]),
     ]);
+    if (folded) {
+      E.titleApp = h('div', { class: 'ms-title-app' });
+      E.foldBtn = h('button', { class: 'ms-icon-btn ms-fold-btn', type: 'button', text: '☰', 'aria-expanded': 'false', onclick: function () { self.toggleFold(); } });
+    }
+    var titlebar = h('header', { class: 'titlebar ms-titlebar' }, folded
+      ? [E.logo, E.titleApp, E.foldBtn]
+      : [E.logo, docLine, E.presence, actions]);
 
     E.notices = h('div', { class: 'ms-notices' });
     E.nServer = this.makeNotice('server');
@@ -376,7 +383,7 @@
     E.face = h('div', { class: 'ms-board-face' });
     E.empty = h('div', { class: 'ms-empty', hidden: true }, [
       h('div', { class: 'ms-empty-title', text: '文書が開いていません' }),
-      h('div', { class: 'ms-empty-sub', text: 'タイトルバーの「文書 ▾」から新しく作るか開いてください。' + this.agentLabel + ' が開くと、ここに出ます。' }),
+      h('div', { class: 'ms-empty-sub', text: (folded ? '右上の ☰ を押し、' : 'タイトルバーの') + '「文書 ▾」から新しく作るか開いてください。' + this.agentLabel + ' が開くと、ここに出ます。' }),
     ]);
     E.undo = h('button', { class: 'ms-icon-btn', text: '↶', title: '取り消し（Ctrl+Z）', onclick: function () { self.undoRedo('undo'); } });
     E.redo = h('button', { class: 'ms-icon-btn', text: '↷', title: 'やり直し（Ctrl+Y）', onclick: function () { self.undoRedo('redo'); } });
@@ -385,7 +392,7 @@
     var legendItems = (o.legend || []).map(function (it) { return self.legendItem(it.label, it.color); });
     legendItems.push(this.legendItem('相手の変更（光る）', HIGHLIGHT_TOKEN, true));
     var hudBL = h('div', { class: 'ms-hud ms-hud-bl ms-legend' }, legendItems);
-    var hud = [hudTL, hudBL];
+    var hud = folded ? [] : [hudTL, hudBL];
     if (o.zoom && typeof o.zoom === 'object') {
       E.zoomLevel = h('span', { class: 'ms-rev', text: '' });
       hud.push(h('div', { class: 'ms-hud ms-hud-br' }, [
@@ -426,6 +433,10 @@
       if (typeof o.palette === 'function') info('文書の型では左は資料です。palette は使いません');
       if (typeof o.inspector === 'function') info('文書の型にはプロパティのタブがありません。inspector は使いません');
     }
+    if (folded) {
+      tabs.push({ id: 'materials', label: '📎 資料', el: E.materials, rail: '資料', count: true });
+      left = null;
+    }
     (o.tabs || []).forEach(function (t) {
       if (!t || !t.id || typeof t.mount !== 'function') return;
       var el = h('div', { class: 'ms-scroll ms-tab-extra' });
@@ -456,7 +467,9 @@
 
     // 右のタブ
     E.tabBar = h('div', { class: 'ms-tabs', role: 'tablist' });
-    E.right = h('aside', { class: 'panel ms-right' }, [E.tabBar]);
+    E.right = h('aside', { class: 'panel ms-right' }, folded
+      ? [h('div', { class: 'ms-fold-head' }, [docLine, actions, hudTL, E.presence]), E.tabBar]
+      : [E.tabBar]);
     E.rail = h('nav', { class: 'ms-rail', 'aria-label': '右のタブ' });
     this.tabs = tabs;
     tabs.forEach(function (t) {
@@ -485,11 +498,16 @@
     var statusbar = h('footer', { class: 'statusbar ms-statusbar' }, [
       h('span', { class: 'ms-status-item' }, [E.connDot, E.connText]), E.statusDoc,
     ]);
+    if (folded) E.right.appendChild(statusbar);
 
-    this.root = h('div', { class: 'ms-shell' + (this.noLeft ? ' ms-no-left' : ''), 'data-layout': this.layout },
-      [titlebar, E.notices, body, statusbar]);
+    this.root = h('div', { class: 'ms-shell' + (this.noLeft ? ' ms-no-left' : '') + (folded ? ' ms-folded' : ''), 'data-layout': this.layout },
+      [titlebar, E.notices, body, folded ? null : statusbar]);
     (root || document.body).appendChild(this.root);
     if (left && left.id === 'palette') { try { o.palette(E.palette); } catch (e) { warn('palette が例外を投げました（' + e + '）'); } }
+    if (typeof o.titlebar === 'function') {
+      if (!folded) info('titlebar は scribe.panels が folded のときだけ使います');
+      else { try { o.titlebar(E.titleApp); } catch (e) { warn('titlebar が例外を投げました（' + e + '）'); } }
+    }
     if (E.leftApp) { try { o.left(E.leftApp); } catch (e) { warn('left が例外を投げました（' + e + '）'); } }
     if (E.chatTools) { try { o.chatTools(E.chatTools); } catch (e) { warn('chatTools が例外を投げました（' + e + '）'); } }
     this.showTab(tabs[0].id);
@@ -500,6 +518,28 @@
     document.addEventListener('keydown', function (e) { self.onKey(e); });
     window.addEventListener('resize', function () { if (self.chatVisible()) self.clearUnreadChat(); });
     this.paintAll();
+  };
+
+  // たたんだ区画の開け閉め。たたんだままでも、読んでいない発言と保存・接続の異常は ☰ の印で分かる
+  Shell.prototype.toggleFold = function (on) {
+    this.root.classList.toggle('ms-right-open', on);
+    if (this.root.classList.contains('ms-right-open')) this.showTab(this.cur);
+    this.paintFold();
+  };
+  Shell.prototype.paintFold = function () {
+    var b = this.el.foldBtn;
+    if (!b || !this.root) return;
+    var open = this.root.classList.contains('ms-right-open');
+    var t = this.chatTab();
+    var unread = !!t && t.btn.classList.contains('ms-unread');
+    var saved = this.st.doc && this.st.doc.saved;
+    var trouble = this.st.conn === 'down' ? 'サーバーにつながりません'
+      : this.queue.unsent() ? '送れていない変更があります'
+      : saved && saved.ok === false ? '保存できていません' : '';
+    b.setAttribute('aria-expanded', String(open));
+    b.classList.toggle('ms-unread', unread && !trouble);
+    b.classList.toggle('ms-trouble', !!trouble);
+    b.title = trouble || (unread ? this.agentLabel + ' から読んでいない発言があります' : open ? '閉じる' : '会話・履歴・資料・文書の操作を開く');
   };
 
   Shell.prototype.legendItem = function (label, color, isChange) {
@@ -663,12 +703,14 @@
     if (!t || this.chatVisible()) return;
     t.rb.classList.add('ms-unread'); t.btn.classList.add('ms-unread');
     t.rb.title = t.label + '（未読あり）';
+    this.paintFold();
   };
   Shell.prototype.clearUnreadChat = function () {
     var t = this.chatTab();
     if (!t) return;
     t.rb.classList.remove('ms-unread'); t.btn.classList.remove('ms-unread');
     t.rb.title = t.label;
+    this.paintFold();
   };
 
   Shell.prototype.resetChat = function () {
@@ -1305,6 +1347,7 @@
     var E = this.el;
     E.connDot.className = 'status-dot ' + (c === 'ok' ? 'connected' : c === 'down' ? 'error' : 'connecting');
     E.connText.textContent = c === 'ok' ? 'つながっています' : c === 'down' ? 'つながりません（' + cfg.readRetryMs / 1000 + ' 秒後に読み直します）' : '読み込み中…';
+    this.paintFold();
     if (c === 'down') warn('degraded: 読み直しが切れました（' + (why || '') + '）');
   };
 
@@ -1333,6 +1376,8 @@
     E.saveDot.hidden = !s.text;
     E.save.setAttribute('data-state', unsent ? 'unsent' : (doc && doc.saved && doc.saved.ok === false ? 'error' : 'ok'));
     E.resend.hidden = E.discard.hidden = !unsent;
+
+    this.paintFold();
 
     // タイトルバーの在席バッジ
     clear(E.presence);

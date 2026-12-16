@@ -122,6 +122,23 @@ def test_bad_ops_are_refused_with_a_reason():
     assert "未実装" in failures[2].reason
 
 
+def test_a_box_saved_by_the_first_version_still_opens():
+    saved = {"format": "comp-pad/1", "metadata": {"doc_id": "0123456789ab"}, "entries": [
+        {"id": "m-0a1b2c3d", "at": "2026-12-16T19:06:00+09:00", "category": "会議", "text": "見積は来週まで", "attachments": []},
+        {"id": "m-4e5f6071", "at": "2026-12-16T19:07:00+09:00", "category": "inbox", "text": "牛乳を買う", "attachments": []},
+    ]}
+    assert B.load(json.dumps(saved, ensure_ascii=False, indent=2).encode("utf-8")) == saved
+
+
+def test_a_very_long_note_is_kept_whole_and_the_ai_sees_its_head():
+    long = "長い議事録。" * 40_000
+    doc = _box(long)
+    assert doc["entries"][0]["text"] == long
+    view = S.render_for_llm(doc)
+    assert len(view) < 5_000 and "comp_pad_read(focus='m-1')" in view
+    assert long in S.render_for_llm(doc, "m-1")
+
+
 def test_a_hand_written_file_gets_stable_ids():
     data = json.dumps({"entries": [{"text": "同じ"}, {"text": "同じ"}]}).encode()
     ids = [e["id"] for e in B.load(data)["entries"]]

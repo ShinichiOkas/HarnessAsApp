@@ -18,7 +18,6 @@ from comp_sdk import WILDCARD_KEY, OpFailure
 
 FORMAT_NAME = "comp-pad/1"
 INBOX = "inbox"
-TEXT_MAX = 20_000
 CATEGORY_MAX = 30
 PARTS = ("text", "category", "attachments")
 #: カテゴリはファイルへ書き出すときの名前にもなるので、ファイル名に使えない字を断る
@@ -79,8 +78,6 @@ def _text(value: Any, *, has_attachments: bool = False) -> str:
     text = value.strip() if isinstance(value, str) else ""
     if not text and not has_attachments:
         raise _Refused("本文が空です")
-    if len(text) > TEXT_MAX:
-        raise _Refused(f"本文は {TEXT_MAX} 字までです（いま {len(text)} 字）")
     return text
 
 

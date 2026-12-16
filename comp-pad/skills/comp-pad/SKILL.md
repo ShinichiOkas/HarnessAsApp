@@ -21,7 +21,7 @@ description: 共有のメモ箱（comp-pad）で、ユーザーが書き留め�
 | ツール | 役割 |
 |---|---|
 | `comp_pad_docs` | 箱の一覧・開く・新規作成・履歴・版戻し・取り消し／やり直し・GUI 窓を開く（`open_ui`） |
-| `comp_pad_read` | 既存カテゴリ、未分類のメモ（全文）、最近のメモ、会話、`revision` を読む |
+| `comp_pad_read` | 既存カテゴリ、未分類のメモ（4,000 字を超える物は先頭だけ。`focus` にメモの id を渡すと全文）、最近のメモ、会話、`revision` を読む |
 | `comp_pad_write` | `add_entry`・`update_entry`（仕分け）・`delete_entry` を `ops` で送る |
 | `comp_pad_reply` | GUI の会話欄へ返事をする |
 | `comp_pad_listen` | 新しいメモや会話が届くのを待つ |

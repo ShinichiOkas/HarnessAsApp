@@ -49,7 +49,7 @@ def register_tools(app: App) -> None:
         entry = done.applied[0]
         asked = await app.notify_agent(f"新しいメモ {entry['id']} の仕分け待ち: {B.one_line(entry['text'], 60)}")
         return {"ok": True, "id": entry["id"], "category": entry["category"], "revision": done.revision,
-                "listening": asked["listening"]}
+                "path": snap.path or snap.name, "listening": asked["listening"]}
 
     @app.human_tool
     async def comp_pad_ask_sort() -> dict[str, Any]:

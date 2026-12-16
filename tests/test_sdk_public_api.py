@@ -239,6 +239,21 @@ def test_environ_is_what_the_app_was_built_with_and_read_only(app_root, tmp_path
         app.environ["X"] = "2"
 
 
+def test_panels_stay_open_unless_the_manifest_folds_them(app_root):
+    assert App(app_root).manifest.ui["scribe"] == {"layout": "document", "panels": "open"}
+    path = app_root / "comp_app.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+
+    def use(scribe: dict) -> App:
+        path.write_text(json.dumps({**manifest, "ui": {"kit": ["scribe"], "scribe": scribe}}), encoding="utf-8")
+        return App(app_root)
+
+    assert use({"layout": "document", "panels": "folded"}).manifest.ui["scribe"]["panels"] == "folded"
+    for bad in ({"layout": "document", "panels": "hidden"}, {"layout": "canvas", "panels": "folded"}):
+        with pytest.raises(DefinitionError):
+            use(bad)
+
+
 def test_data_url_needs_a_registered_folder(app_root, tmp_path):
     app = App(app_root, environ={"COMP_APP_HOME": str(tmp_path / "h")})
     with pytest.raises(DefinitionError):

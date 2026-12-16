@@ -8,6 +8,88 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <!-- 殻（CompScribe）が出来てから app.js が差し込む。pad-title はタイトルバー、pad-views は盤の面 -->
+    <template id="pad-title">
+        <nav class="view-tabs" role="tablist" aria-label="表示の切り替え">
+            <button type="button" id="tab-input" class="view-tab active" role="tab" aria-selected="true"
+                    aria-controls="view-input" data-view="input">✏ 入力<span id="tab-input-badge"
+                    class="tab-badge" title="送信待ちの添付" hidden></span></button>
+            <button type="button" id="tab-browse" class="view-tab" role="tab" aria-selected="false"
+                    aria-controls="view-browse" data-view="browse">🔍 探す</button>
+        </nav>
+        <span class="titlebar-sub">何でも放り込めて、勝手に仕分けしてくれる入口</span>
+    </template>
+    <template id="pad-views">
+    <main id="view-input" class="app-container" role="tabpanel">
+        <div id="attach-panel" class="panel">
+            <div class="panel-header">
+                <h2>📎 添付</h2>
+                <div class="panel-actions">
+                    <span id="attach-count" class="status-badge">0 件</span>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div id="attachments" class="attachments"></div>
+                <div id="attach-empty" class="att-empty">
+                    まだ添付がありません。<br>下のエリアにドロップするか、Ctrl+V で貼り付けてください。
+                </div>
+                <div id="drop-zone" class="drop-zone">
+                    ここにファイルをドロップ、または Ctrl+V で貼り付け<br>（PDF/Word/画像など）
+                </div>
+                <p class="pane-hint">
+                    サムネイルを<strong>クリック</strong>で原本を開きます。
+                    <strong>×</strong> で送信対象から外せます。
+                </p>
+            </div>
+        </div>
+
+        <div id="resizer-attach" class="resizer resizer-v" title="ドラッグで幅を変更"></div>
+
+        <div id="compose-panel" class="panel">
+            <form id="note-form">
+                <div class="compose-tools">
+                    <button type="button" id="insert-datetime-btn" class="tool-btn"
+                            title="カーソル位置に今の日付と時刻を入れる（例: 2026年9月11日：15時29分）">🕒 日時</button>
+                </div>
+                <textarea id="note-text" placeholder="思いついたことを書いて Ctrl+Enter で送信" rows="8"></textarea>
+                <div class="row">
+                    <button type="submit" id="submit-btn">送信 (Ctrl+Enter)</button>
+                    <span id="status" class="status"></span>
+                </div>
+            </form>
+        </div>
+    </main>
+    <main id="view-browse" class="browse-container" role="tabpanel" hidden>
+        <div id="browse-panel" class="panel">
+            <div class="browse-toolbar">
+                <input id="browse-q" type="search" autocomplete="off" spellcheck="false"
+                       placeholder="本文・スクショの文字・添付の中身から探す（空白区切り）">
+                <span id="browse-count" class="status-badge">0 件</span>
+            </div>
+            <div class="browse-filters">
+                <div class="kind-group" role="group" aria-label="種類で絞る">
+                    <button type="button" class="kind-btn active" data-kind="">すべて</button>
+                    <button type="button" class="kind-btn" data-kind="image">🖼 画像</button>
+                    <button type="button" class="kind-btn" data-kind="file">📄 ファイル</button>
+                    <button type="button" class="kind-btn" data-kind="text">📝 テキスト</button>
+                </div>
+                <select id="browse-category" aria-label="カテゴリで絞る">
+                    <option value="">すべてのカテゴリ</option>
+                </select>
+                <select id="browse-month" aria-label="月で絞る">
+                    <option value="">すべての月</option>
+                </select>
+            </div>
+            <div id="browse-body" class="browse-body">
+                <div id="browse-results" class="browse-results"></div>
+                <p id="browse-status" class="browse-status"></p>
+                <button type="button" id="browse-more" class="browse-more" hidden>さらに表示</button>
+            </div>
+        </div>
+    </main>
+    </template>
     <script src="app.js"></script>
+    <script src="input.js"></script>
+    <script src="browse.js"></script>
 </body>
 </html>
