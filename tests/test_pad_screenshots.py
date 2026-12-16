@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -123,12 +124,22 @@ def fast(monkeypatch):
 
 @pytest.fixture
 def watch(tmp_path, fast):
-    """`async with watch(フォルダー…) as got` の間に取り込まれた名前が got に並ぶ。"""
-    from contextlib import asynccontextmanager
+    """`async with watch(フォルダー…) as got` の間に取り込まれた名前が got に並ぶ。`await got.settle()` で今ある分を待つ。"""
+
+    class Got(list):
+        async def settle(self) -> None:
+            """もう 2 周見回り、見つけた物を取り込み終えるまで。"""
+            goal = self.rounds + 2
+
+            async def ready():
+                return self.rounds >= goal and not self.watcher._arriving
+
+            await until(ready)
 
     @asynccontextmanager
     async def run(*folders: Path, fail: str = "", **kw):
-        got: list[str] = []
+        got = Got()
+        got.rounds = 0
 
         async def take(path: Path) -> bool:
             if path.name == fail:
@@ -136,9 +147,17 @@ def watch(tmp_path, fast):
             got.append(path.name)
             return True
 
-        w = Watcher(lambda: tmp_path / "data", take)
+        w = got.watcher = Watcher(lambda: tmp_path / "data", take)
+        look = w._look
+
+        def counted(*args):
+            found = look(*args)
+            got.rounds += 1
+            return found
+
+        w._look = counted
         w.start(list(folders) or [tmp_path / "shots"], **kw)
-        await asyncio.sleep(0.15)
+        await got.settle()
         try:
             yield got
         finally:
@@ -158,9 +177,9 @@ async def test_new_and_renamed_pngs_come_once_and_nothing_else_does(tmp_path, wa
         shoot(shots / "snip.png").replace(shots / "b.PNG")  # 一時名で書いてから名前を変えるアプリ
         (shots / "c.tmp").write_bytes(b"x")
         (shots / "c.tmp").replace(shots / "c.png")
-        await asyncio.sleep(0.3)
+        await got.settle()
         shoot(shots / "a.png")  # 書き直しでは、もう一度は来ない
-        await asyncio.sleep(0.2)
+        await got.settle()
     assert sorted(set(got) - {"snip.png"}) == ["a.png", "b.PNG", "c.png"] and got.count("a.png") == 1
 
 
@@ -183,7 +202,7 @@ async def test_one_that_could_not_be_taken_is_tried_at_the_next_start(tmp_path, 
     shoot(tmp_path / "shots" / "x.png")
     async with watch(fail="x.png") as got:
         shoot(tmp_path / "shots" / "y.png")
-        await asyncio.sleep(0.2)
+        await got.settle()
         assert got == ["y.png"]  # 1 枚の失敗で止まらない
     async with watch() as got:
         assert got == ["x.png"]
@@ -191,7 +210,7 @@ async def test_one_that_could_not_be_taken_is_tried_at_the_next_start(tmp_path, 
 
 @pytest.mark.asyncio
 async def test_a_changed_setting_does_not_bring_in_what_was_there(tmp_path, watch):
-    shoot(tmp_path / "shots" / "x.png")
+    shoot(tmp_path / "shots" / "x.png", minutes_ago=0.1)
     async with watch(start_over=True) as got:
         assert got == []
 
@@ -200,15 +219,16 @@ async def test_a_changed_setting_does_not_bring_in_what_was_there(tmp_path, watc
 async def test_a_folder_made_by_the_first_screenshot_is_noticed(tmp_path, watch):
     async with watch(tmp_path / "無い", tmp_path / "shots") as got:
         shoot(tmp_path / "shots" / "初めて.png")
-        await asyncio.sleep(0.2)
+        await got.settle()
         assert got == ["初めて.png"]
 
 
 @pytest.mark.asyncio
 async def test_one_found_just_before_the_end_is_still_taken(tmp_path, fast):
-    done = []
+    done, found = [], asyncio.Event()
 
     async def slow(path: Path) -> bool:
+        found.set()
         await asyncio.sleep(0.2)
         done.append(path.name)
         return True
@@ -216,7 +236,7 @@ async def test_one_found_just_before_the_end_is_still_taken(tmp_path, fast):
     w = Watcher(lambda: tmp_path / "data", slow)
     w.start([tmp_path / "shots"])
     shoot(tmp_path / "shots" / "x.png")
-    await asyncio.sleep(0.1)
+    await asyncio.wait_for(found.wait(), 20)
     await w.finish()
     assert done == ["x.png"]
 
@@ -348,7 +368,11 @@ async def test_an_empty_answer_is_read_here_and_a_late_one_replaces_it(box):
     app, i = box
     app.state = "listening"
     reading = asyncio.create_task(i.texts.read(A_PNG))
-    await asyncio.sleep(0.3)
+
+    async def asked():
+        return app.told
+
+    await until(asked)
     assert (await i.texts.write(A_PNG, "  "))["code"] == "empty"
     await reading
     assert i.files.text(A_PNG) == "ここで読んだ（vision）"
