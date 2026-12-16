@@ -42,13 +42,6 @@
             .catch(function (e) { say('保存できませんでした: ' + e.message, 'error'); });
     }
 
-    function pick(put) {
-        CompClient.dialog('folder').then(function (r) {
-            if (r.status === 'ok') put(r.path);
-            else if (r.status !== 'cancelled') say('ここではフォルダーを選べません。場所を書き込んでください', 'error');
-        });
-    }
-
     Pad.settings = {
         mount: function (host) {
             host.appendChild(document.getElementById('pad-settings').content);
@@ -58,9 +51,9 @@
             form.addEventListener('input', function () { say(''); });
             ui.engine.addEventListener('change', engineChanged);
             ui.pickDir.addEventListener('click', function () {
-                pick(function (path) { ui.dirs.value = (ui.dirs.value.trim() + '\n' + path).trim(); });
+                Pad.pickFolder(function (path) { ui.dirs.value = (ui.dirs.value.trim() + '\n' + path).trim(); }, say);
             });
-            ui.pickNdl.addEventListener('click', function () { pick(function (path) { ui.ndl.value = path; }); });
+            ui.pickNdl.addEventListener('click', function () { Pad.pickFolder(function (path) { ui.ndl.value = path; }, say); });
         },
         opened: function () {
             return Pad.tool('opened').then(show).catch(function (e) {

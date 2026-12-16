@@ -91,6 +91,11 @@ def _category(value: Any) -> str:
     return name
 
 
+def safe_category(name: str) -> str:
+    """ほかから来た名前を、断られない形にする。"""
+    return _category(_BAD_CATEGORY.sub("_", name).strip()[:CATEGORY_MAX])
+
+
 def _at(value: Any) -> str:
     if not value:
         return datetime.now().astimezone().isoformat(timespec="seconds")

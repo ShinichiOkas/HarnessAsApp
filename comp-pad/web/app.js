@@ -1,14 +1,9 @@
 /* comp-pad の頁の組み立て: 殻（CompScribe）を載せ、「入力」と「探す」の 2 つのタブを切り替える。
- * 入力の中身は input.js、探すの中身は browse.js、設定は settings.js（どれも Pad に足す）。会話・履歴・資料などの共通の仕組みは ☰ の中にある。 */
+ * 入力の中身は input.js、探すの中身は browse.js、☰ の中は settings.js と transfer.js（どれも Pad に足す）。会話・履歴・資料などの共通の仕組みは ☰ の中にある。 */
 (function (global) {
     'use strict';
 
     var INBOX = 'inbox';
-    var NOT_YET = [
-        ['意味で探す', '言葉が違っても近い内容のメモを見つける'],
-        ['まとめ', '1 日のまとめ・期間やトピックの要約・やることの抜き出し'],
-        ['ファイルとの行き来', '月とカテゴリごとの Markdown への書き出し・以前のメモの取り込み'],
-    ];
     var el = CompDom.el;
     var pad = global.Pad = {};
     var tabs, views, ask;
@@ -30,6 +25,14 @@
             thumbs[att.path] = uri;
             box.replaceChildren(el('img', { src: uri, alt: att.filename }));
         }).catch(function (err) { box.title = 'サムネを取れませんでした: ' + err.message; });
+    };
+
+    // フォルダーを選ぶ窓を出し、選ばれた場所を put に渡す
+    pad.pickFolder = function (put, say) {
+        CompClient.dialog('folder').then(function (r) {
+            if (r.status === 'ok') put(r.path);
+            else if (r.status !== 'cancelled') say('ここではフォルダーを選べません。場所を書き込んでください', 'error');
+        });
     };
 
     pad.show = function (name) {
@@ -78,18 +81,13 @@
         ask = host.appendChild(el('div', { class: 'pad-ask', hidden: true }, [el('span'), run]));
     }
 
-    function mountNotYet(host) {
-        host.appendChild(el('div', { class: 'pad-later' }, [el('p', { text: 'これから入る機能です。今は動きません。' })].concat(
-            NOT_YET.map(function (n) { return el('p', {}, [el('strong', { text: n[0] }), n[1]]); }))));
-    }
-
     function start() {
         CompScribe.mount({
             agentLabel: 'メモの仕分け役',
             titlebar: mountTabs,
             chatTools: mountAsk,
             chatCopy: true,
-            tabs: [{ id: 'settings', label: '⚙ 設定', mount: pad.settings.mount }, { id: 'later', label: '🚧 未実装', mount: mountNotYet }],
+            tabs: [{ id: 'settings', label: '⚙ 設定', mount: pad.settings.mount }, { id: 'transfer', label: '出し入れ', mount: pad.transfer.mount }],
             render: render,
         });
         pad.settings.opened();

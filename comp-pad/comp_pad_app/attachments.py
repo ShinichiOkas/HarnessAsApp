@@ -129,6 +129,10 @@ class Attachments:
             raise AttachmentError("not_found", f"ファイルがありません: {path}")
         return target
 
+    def place(self, path: str) -> Path:
+        """`path` を置く場所。まだ無くてもよい。"""
+        return self._data_dir() / path
+
     def relative(self, file: Path) -> str:
         """`resolve` の逆。"""
         return file.relative_to(self._data_dir().resolve()).as_posix()

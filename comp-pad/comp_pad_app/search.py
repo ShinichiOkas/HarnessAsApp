@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,8 @@ LIMIT_MAX = 200
 _SNIPPET_WIDTH = 40
 _MATCHES_MAX = 5
 _MONTH = re.compile(r"\d{4}-\d{2}")
+#: 期間の端。書いた所までで比べるので、`2026-07` も `2026-07-18T12:30` も端を含む
+_BOUND = re.compile(r"\d{4}-\d{2}(-\d{2}(T\d{2}:\d{2}(:\d{2})?)?)?")
 #: AI に渡す盤の要約に載せる件数。全部は `comp_pad_entries` で読む
 _LLM_UNSORTED = 50
 _LLM_RECENT = 20
@@ -46,14 +49,26 @@ def _searched(entry: dict[str, Any], files: Attachments) -> Iterator[tuple[str, 
             yield "ocr" if is_image(Path(a["filename"])) else "file_text", a, text
 
 
-def _match(entry: dict[str, Any], files: Attachments, terms: list[re.Pattern[str]], either: re.Pattern[str]) -> list[dict[str, str]] | None:
+def any_of(terms: list[str]) -> re.Pattern[str]:
+    """どれか 1 語。長い語を先に試すので、抜粋の始まりが短い語に取られない。"""
+    return re.compile("|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True)), re.IGNORECASE)
+
+
+def _match(entry: dict[str, Any], files: Attachments, terms: list[str]) -> list[dict[str, str]] | None:
     """どの語もどこかに当たれば、当たった所の並び。1 つでも外れたら None。"""
-    places = list(_searched(entry, files))
-    if not all(any(t.search(text) for _, _, text in places) for t in terms):
-        return None
+    if not terms:
+        return []
+    texts = [text for _, _, text in _searched(entry, files)]
+    if all(any(p.search(text) for text in texts) for p in map(any_of, ([t] for t in terms))):
+        return hits_of(entry, files, any_of(terms))
+    return None
+
+
+def hits_of(entry: dict[str, Any], files: Attachments, either: re.Pattern[str]) -> list[dict[str, str]]:
+    """当たった所と前後の抜粋。"""
     return [
         {"where": where, "path": a.get("path", ""), "filename": a.get("filename", ""), "snippet": _snippet(text, hit)}
-        for where, a, text in places if (hit := either.search(text))
+        for where, a, text in _searched(entry, files) if (hit := either.search(text))
     ][:_MATCHES_MAX]
 
 
@@ -72,35 +87,68 @@ def facets(entries: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def bad_period(start: str, end: str) -> dict[str, Any] | None:
+    """期間の書き方がおかしければ、その断り。"""
+    for name, value in (("start", start), ("end", end)):
+        try:
+            if value and _BOUND.fullmatch(value):
+                datetime.fromisoformat(value if len(value) > 7 else value + "-01")
+                continue
+        except ValueError:
+            pass
+        if value:
+            return {"ok": False, "code": "bad_period", "message": f"{name} は YYYY-MM-DD（か YYYY-MM、YYYY-MM-DDTHH:MM）の形です: {value!r}"}
+    if start and end and start > end and not start.startswith(end):
+        return {"ok": False, "code": "bad_period", "message": f"期間の始まりが終わりより後です: {start} 〜 {end}"}
+    return None
+
+
+def within(at: str, start: str, end: str) -> bool:
+    """両端を含む。時刻は、メモに書かれた地域の時刻のまま比べる（月ごとの件数や画面の表示と同じ）。"""
+    return (not start or at[:len(start)] >= start) and (not end or at[:len(end)] <= end)
+
+
+def view(entry: dict[str, Any], files: Attachments, matches: list[dict[str, str]]) -> dict[str, Any]:
+    """画面と AI に見せる形。"""
+    return {**entry, "kinds": kinds_of(entry), "attachments": [files.view(a) for a in entry["attachments"]], "matches": matches}
+
+
+def _about(entry: dict[str, Any], files: Attachments, topic: re.Pattern[str]) -> bool:
+    return bool(topic.search(entry["category"])) or any(topic.search(text) for _, _, text in _searched(entry, files))
+
+
 def search(
     doc: dict[str, Any], files: Attachments, *, q: str = "", category: str = "", kind: str = "", month: str = "",
-    limit: int = LIMIT_DEFAULT, offset: int = 0,
+    start: str = "", end: str = "", topic: str = "", oldest_first: bool = False, limit: int = LIMIT_DEFAULT, offset: int = 0,
 ) -> dict[str, Any]:
-    if len(q) > QUERY_MAX:
-        return {"ok": False, "code": "bad_query", "message": f"q は {QUERY_MAX} 字までです。"}
+    if len(q) > QUERY_MAX or len(topic) > QUERY_MAX:
+        return {"ok": False, "code": "bad_query", "message": f"q と topic は {QUERY_MAX} 字までです。"}
     if kind and kind not in KINDS:
         return {"ok": False, "code": "bad_kind", "message": f"kind は {'・'.join(KINDS)} のどれかです。"}
     if month and not _MONTH.fullmatch(month):
         return {"ok": False, "code": "bad_month", "message": "month は YYYY-MM の形です。"}
+    if refused := bad_period(start, end):
+        return refused
     terms = split_terms(q)
-    patterns = [re.compile(re.escape(t), re.IGNORECASE) for t in terms]
-    either = re.compile("|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True)), re.IGNORECASE)  # 長い語を先に
+    about = any_of([topic.strip()]) if topic.strip() else None
     hits = [
-        (e, matches) for e in reversed(doc["entries"])
+        (e, matches) for e in (doc["entries"] if oldest_first else reversed(doc["entries"]))
         if (not category or e["category"] == category)
         and (not month or e["at"].startswith(month))
+        and within(e["at"], start, end)
         and (not kind or kind in kinds_of(e))
-        and (matches := _match(e, files, patterns, either) if terms else []) is not None
+        and (about is None or _about(e, files, about))
+        and (matches := _match(e, files, terms)) is not None
     ]
-    start, size = max(0, offset), max(1, min(limit, LIMIT_MAX))
-    page = hits[start:start + size]
+    skipped, size = max(0, offset), max(1, min(limit, LIMIT_MAX))
+    page = hits[skipped:skipped + size]
     return {
         "ok": True,
         "total": len(hits),
-        "offset": start,
-        "has_more": start + len(page) < len(hits),
+        "offset": skipped,
+        "has_more": skipped + len(page) < len(hits),
         "terms": terms,
-        "entries": [{**e, "kinds": kinds_of(e), "attachments": [files.view(a) for a in e["attachments"]], "matches": m} for e, m in page],
+        "entries": [view(e, files, m) for e, m in page],
         **facets(doc["entries"]),
     }
 

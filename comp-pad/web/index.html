@@ -112,9 +112,29 @@
             <div class="set-foot"><button type="submit" class="ms-btn primary">保存</button><span data-ui="note" class="set-note" role="status"></span></div>
         </form>
     </template>
+    <template id="pad-transfer">
+        <div class="pad-settings">
+            <h3>📥 以前のメモを取り込む</h3>
+            <label class="set-row"><span>以前のメモのフォルダー（中に notes と attachments がある所）</span>
+                <input type="text" data-ui="from" spellcheck="false"></label>
+            <button type="button" class="ms-btn sm" data-ui="pickFrom">フォルダーを選ぶ…</button>
+            <button type="button" class="ms-btn sm" data-ui="count">何が入るか数える</button>
+            <p class="set-state">元のファイルは変えません。何度取り込んでも、同じメモは増えません。</p>
+            <p><span data-ui="note" class="set-note" role="status"></span></p>
+            <div data-ui="report"></div>
+            <button type="button" class="ms-btn primary" data-ui="take" hidden>取り込む</button>
+            <h3>📤 Markdown に書き出す</h3>
+            <label class="set-row"><span>書き出し先（空ならアプリの exports フォルダー。中に新しいフォルダーを作ります）</span>
+                <input type="text" data-ui="to" spellcheck="false"></label>
+            <button type="button" class="ms-btn sm" data-ui="pickTo">フォルダーを選ぶ…</button>
+            <button type="button" class="ms-btn sm" data-ui="write">全部を書き出す</button>
+            <p><span data-ui="wrote" class="set-note" role="status"></span></p>
+        </div>
+    </template>
     <script src="app.js"></script>
     <script src="input.js"></script>
     <script src="browse.js"></script>
     <script src="settings.js"></script>
+    <script src="transfer.js"></script>
 </body>
 </html>

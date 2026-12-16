@@ -639,8 +639,12 @@
 .ms-shell .set-state { margin: 2px 0; color: var(--muted); word-break: break-all; }
 .ms-shell .set-foot { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
 .ms-shell .set-note.error { color: var(--err-strong); }
-.ms-shell .pad-later { font-size: 12px; line-height: 1.7; }
-.ms-shell .pad-later strong { display: block; color: var(--ink); }
+.ms-shell .set-note { word-break: break-all; }
+.ms-shell .pad-settings p { margin: 4px 0; }
+.ms-shell .set-period { display: flex; gap: 8px; }
+.ms-shell .set-period .set-row { flex: 1 1 0; min-width: 0; }
+.ms-shell .recall-item { padding: 6px 0; border-top: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere; }
+.ms-shell .recall-whole { white-space: pre-wrap; }
 
 @media (prefers-reduced-motion: reduce) {
   .ms-shell :is(.pad, .ms-title-app) * { transition: none !important; }
