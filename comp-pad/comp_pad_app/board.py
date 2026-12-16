@@ -1,8 +1,8 @@
 """メモ箱の盤の型と操作。1 文書 = 1 つの箱で、中身は時系列のメモの並び。
 
-メモ: `{"id", "at"（時差つき ISO 8601）, "category"（未分類は inbox）, "text", "attachments": []}`
+メモ: `{"id", "at"（時差つき ISO 8601）, "category"（未分類は inbox）, "text", "attachments": [...]}`
 本文とカテゴリは衝突判定のキーを分ける。人が本文を直している間に AI がカテゴリを付けても、両方が残る。
-添付は型にだけ場所を取ってある（中身を入れる操作は未実装）。
+添付は場所だけを持つ（`attachments.py`）。人が画面から足し、AI は触らない。
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ FORMAT_NAME = "comp-pad/1"
 INBOX = "inbox"
 CATEGORY_MAX = 30
 PARTS = ("text", "category", "attachments")
+_ATTACHMENT = ("label", "filename", "path")
 #: カテゴリはファイルへ書き出すときの名前にもなるので、ファイル名に使えない字を断る
 _BAD_CATEGORY = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
@@ -30,7 +31,7 @@ OPS_DOC = """\
   仕分け。既にあるメモの `category` や `text` を変える。書いた欄だけが変わる。
 - `{"action": "delete_entry", "id": "<メモの id>"}`
   メモを消す。ユーザーに頼まれたときだけ使う。
-添付（`attachments`）を足す操作は未実装。"""
+添付（`attachments`）は人が画面から足す。メモに付いた物はそのまま残るので、仕分けでは触らない。"""
 
 
 class _Refused(Exception):
@@ -100,15 +101,21 @@ def _at(value: Any) -> str:
     return (when if when.tzinfo else when.astimezone()).isoformat(timespec="seconds")
 
 
+def _attachments(value: Any) -> list[dict[str, str]]:
+    items = value or []
+    if not isinstance(items, list) or not all(isinstance(a, dict) and all(isinstance(a.get(k), str) for k in _ATTACHMENT) for a in items):
+        raise _Refused(f"attachments は {'・'.join(_ATTACHMENT)} を持つ物の並びです")
+    return [{k: a[k] for k in _ATTACHMENT} for a in items]
+
+
 def _add(doc: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
-    if op.get("attachments"):
-        raise _Refused("添付は未実装です")
+    attachments = _attachments(op.get("attachments"))
     entry = {
         "id": str(op.get("id") or f"m-{uuid.uuid4().hex[:8]}"),
         "at": _at(op.get("at")),
         "category": _category(op.get("category")),
-        "text": _text(op.get("text")),
-        "attachments": [],
+        "text": _text(op.get("text"), has_attachments=bool(attachments)),
+        "attachments": attachments,
     }
     if find(doc, entry["id"]) is not None:
         raise _Refused(f"同じ id のメモがあります: {entry['id']}")
@@ -118,15 +125,15 @@ def _add(doc: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
 
 def _update(doc: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
     entry = _existing(doc, op)
-    if "attachments" in op:
-        raise _Refused("添付は未実装です")
     done: dict[str, Any] = {}
+    if "attachments" in op:
+        done["attachments"] = _attachments(op["attachments"])
     if "text" in op:
-        done["text"] = _text(op["text"], has_attachments=bool(entry["attachments"]))
+        done["text"] = _text(op["text"], has_attachments=bool(done.get("attachments", entry["attachments"])))
     if "category" in op:
         done["category"] = _category(op["category"])
     if not done:
-        raise _Refused("変える欄（text か category）がありません")
+        raise _Refused("変える欄（text・category・attachments）がありません")
     entry.update(done)
     return {"action": "update_entry", "id": entry["id"], **done}
 
@@ -221,15 +228,20 @@ def one_line(text: str, width: int = 40) -> str:
     return flat if len(flat) <= width else flat[:width] + "…"
 
 
+def title(entry: dict[str, Any], width: int = 40) -> str:
+    """メモを 1 行で。本文が無ければ添付の名前。"""
+    return one_line(entry["text"] or "、".join(a["filename"] for a in entry["attachments"]), width)
+
+
 def describe(ops: list[dict[str, Any]]) -> str:
     parts = []
     for op in ops:
         if op["action"] == "add_entry":
-            parts.append(f"メモ「{one_line(op['text'], 20)}」を{category_label(op['category'])}に追加")
+            parts.append(f"メモ「{title(op, 20)}」を{category_label(op['category'])}に追加")
         elif op["action"] == "delete_entry":
             parts.append(f"メモ {op['id']} を削除")
         elif "category" in op:
             parts.append(f"メモ {op['id']} を{category_label(op['category'])}へ" + ("（本文も変更）" if "text" in op else ""))
         else:
-            parts.append(f"メモ {op['id']} の本文を変更")
+            parts.append(f"メモ {op['id']} の{'本文' if 'text' in op else '添付'}を変更")
     return "、".join(parts[:5]) + (f" ほか {len(parts) - 5} 件" if len(parts) > 5 else "")

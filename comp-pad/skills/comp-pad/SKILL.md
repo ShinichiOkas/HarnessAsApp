@@ -27,12 +27,12 @@ description: 共有のメモ箱（comp-pad）で、ユーザーが書き留め�
 | `comp_pad_listen` | 新しいメモや会話が届くのを待つ |
 | `comp_pad_materials` | 仕分けのルールと資料を読む・足す |
 | `comp_pad_entries` | メモを言葉・カテゴリ・月で探す。件数も返す |
-| `comp_pad_attachments` | 添付を扱う（未実装: `not_implemented` を返す） |
+| `comp_pad_attachments` | 添付を見る: `action="pending"` でまだメモに添えていない添付の一覧、`action="get", path=…` で 1 件（`thumb=true` で画像を縮める）。足す・外す・開くのは人だけ |
 
 ## 3. 仕分けの手順
 
 1. `comp_pad_read` で既存カテゴリと未分類のメモを読む。箱が開いていなければ `comp_pad_docs` の `list` → `open`（無ければ `new`）。
-2. 未分類のメモごとにカテゴリを決める。既存カテゴリに合えば必ずそれを使い、無いときだけ 2〜6 字の新しい名前を作る。
+2. 未分類のメモごとにカテゴリを決める。既存カテゴリに合えば必ずそれを使い、無いときだけ 2〜6 字の新しい名前を作る。添付だけで中身が分からなければ、`comp_pad_entries` が返す `file`（原本）か `converted_file`（読み取った文字）を読む。
 3. `comp_pad_write(ops=[{"action": "update_entry", "id": "m-1a2b3c4d", "category": "会議"}, ...], base_revision=<版>, reply="3 件を仕分けました")` でまとめて送る。
 4. `code: "stale"` が返ったら読み直し、残っている分だけ送る。
 

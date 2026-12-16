@@ -15,6 +15,7 @@
     var seq = 0;
     var stale = false;       // 人が読み進めている間に盤が変わった
     var highlighted = [];
+    var watcher = null;      // 見える所に来た縮小画像だけを取りに行く
     var expanded = {};
 
     function setStatus(message, isError) {
@@ -46,6 +47,7 @@
                 fillSelect(ui.month, 'すべての月', r.months.map(function (m) { return [m.month, m.month + '（' + m.count + '）']; }), state.month);
             }
             if (opts.reset) {
+                watcher.disconnect();
                 ui.results.replaceChildren();
                 ui.body.scrollTop = 0;
             }
@@ -108,6 +110,44 @@
             ]),
         ]);
         if (entry.text) out.appendChild(body(entry, terms));
+        if (entry.attachments.length) out.appendChild(el('div', { class: 'entry-atts' }, entry.attachments.map(function (a) { return attachment(a, terms); })));
+        return out;
+    }
+
+    function open(path) {
+        Pad.tool('open', { path: path }).catch(function (err) { setStatus('開けませんでした: ' + err.message, true); });
+    }
+
+    function link(label, path) {
+        var a = el('a', { href: '#', text: label });
+        a.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); open(path); });
+        return a;
+    }
+
+    function attachment(att, terms) {
+        var thumb = el('div', { class: 'att-thumb' }, [el('span', { class: 'file-icon', text: att.is_image ? '🖼' : '📄' })]);
+        var name = el('div', { class: 'att-name', title: att.filename, text: att.filename });
+        var summary = att.summary ? el('div', { class: 'att-summary', text: att.summary }) : null;
+        mark(name, terms);
+        if (summary) mark(summary, terms);
+        var out = el('div', { class: 'res-att' + (att.exists ? ' clickable' : '') }, [
+            thumb,
+            el('div', { class: 'att-meta' }, [
+                name, summary,
+                el('div', { class: 'att-links' }, [
+                    att.exists ? link('原本を開く', att.path) : el('span', { class: 'missing', text: '原本が見つかりません' }),
+                    att.converted_file ? link('テキストを開く', att.path + '.md') : null,
+                ]),
+            ]),
+        ]);
+        if (att.exists) {
+            out.title = 'クリックで原本を開く: ' + att.filename;
+            out.addEventListener('click', function () { open(att.path); });
+            if (att.is_image) {
+                thumb.load = function () { Pad.thumb(att).then(function (img) { if (img) thumb.replaceChildren(img); }); };
+                watcher.observe(thumb);
+            }
+        }
         return out;
     }
 
@@ -139,6 +179,13 @@
     Pad.browse = {
         start: function () {
             ['q', 'category', 'month', 'body', 'results', 'count', 'status', 'more'].forEach(function (k) { ui[k] = document.getElementById('browse-' + k); });
+            watcher = new IntersectionObserver(function (seen) {
+                seen.forEach(function (s) {
+                    if (!s.isIntersecting) return;
+                    watcher.unobserve(s.target);
+                    s.target.load();
+                });
+            }, { root: ui.body, rootMargin: '200px' });
             ui.kinds = [].slice.call(document.querySelectorAll('.kind-btn'));
             ui.q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(searchNow, DEBOUNCE_MS); });
             ui.q.addEventListener('keydown', function (e) {

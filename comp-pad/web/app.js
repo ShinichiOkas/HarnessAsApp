@@ -5,9 +5,9 @@
 
     var INBOX = 'inbox';
     var NOT_YET = [
-        ['添付', 'ファイルのドロップ・Ctrl+V の貼り付け・サムネイル・原本を開く'],
-        ['スクリーンショット', '撮ると自動で取り込む・文字の読み取り（OCR）'],
-        ['文書の中身', 'Word・Excel・PowerPoint・PDF を文字にして探せるようにする'],
+        ['スクリーンショット', '撮ると自動で取り込む'],
+        ['画像の文字', '接続中の AI に読ませる・読み取り方法を選ぶ'],
+        ['添付の中身から探す', '読み取った文字でも当たり、当たった所を見せる'],
         ['意味で探す', '言葉が違っても近い内容のメモを見つける'],
         ['まとめ', '1 日のまとめ・期間やトピックの要約・やることの抜き出し'],
         ['ファイルとの行き来', '月とカテゴリごとの Markdown への書き出し・以前のメモの取り込み'],
@@ -16,12 +16,26 @@
     var el = CompDom.el;
     var pad = global.Pad = {};
     var tabs, views, ask;
+    var thumbs = {};   // 添付の場所 → 縮小画像の data URI（取れなければ空）
 
     // 返りが {ok:false} なら理由つきの Error にして、呼び手は失敗の 1 経路だけ見ればよいようにする
     pad.tool = function (name, args) {
         return CompClient.callTool('comp_pad_' + name, args || {}).then(function (r) {
             if (r && r.ok === false) throw Object.assign(new Error(r.message || r.code || '失敗しました'), { code: r.code });
             return r;
+        });
+    };
+
+    // 添付の縮小画像の <img>。取れなければ null（呼び手はアイコンのままにする）
+    pad.thumb = function (att) {
+        var ready = att.path in thumbs ? Promise.resolve(thumbs[att.path])
+            : pad.tool('attachments', { action: 'get', path: att.path, thumb: true }).then(function (r) { return r.data_uri; }, function (err) {
+                console.info('[comp-pad] 縮小画像なし: ' + att.filename + ': ' + err.message);
+                return '';
+            });
+        return ready.then(function (uri) {
+            thumbs[att.path] = uri;
+            return uri ? el('img', { src: uri, alt: att.filename }) : null;
         });
     };
 

@@ -17,6 +17,7 @@ from mcp.client.stdio import stdio_client
 
 from comp_pad_app import board as B
 from comp_pad_app import search as S
+from comp_pad_app.attachments import Attachments
 
 
 @asynccontextmanager
@@ -32,7 +33,7 @@ async def running_pad(home: Path):
     async with stdio_client(params) as streams, ClientSession(*streams) as session, httpx.AsyncClient(timeout=30) as http:
         await session.initialize()
         tools = {t.name for t in (await session.list_tools()).tools}
-        assert len(tools) == 8 and not tools & {"comp_pad_add", "comp_pad_ask_sort"}  # 人だけの操作は AI に見せない
+        assert len(tools) == 8 and not tools & {"comp_pad_add", "comp_pad_attach", "comp_pad_detach", "comp_pad_open", "comp_pad_ask_sort"}  # 人だけの操作は AI に見せない
 
         async def ai(name: str, /, **args):
             return json.loads((await session.call_tool(f"comp_pad_{name}", args)).content[0].text)
@@ -76,7 +77,6 @@ async def test_a_note_written_in_the_gui_is_sorted_by_the_ai_and_found_by_both(t
         assert [(e["id"], e["category"]) for e in by_word["entries"]] == [(first["id"], "会議")]
         assert by_word["categories"] == [{"name": "inbox", "count": 1}, {"name": "会議", "count": 1}]
         assert [e["id"] for e in (await ai("entries"))["entries"]] == [second["id"], first["id"]]
-        assert (await ai("attachments"))["code"] == "not_implemented"
 
     async with running_pad(tmp_path) as (ai, _gui):  # 起動し直しても残っている
         assert (await ai("entries", category="会議"))["total"] == 1
@@ -86,7 +86,7 @@ async def test_a_note_written_in_the_gui_is_sorted_by_the_ai_and_found_by_both(t
 async def test_empty_notes_are_refused(tmp_path):
     async with running_pad(tmp_path) as (ai, gui):
         refused = await gui("add", text="　 ")
-        assert not refused["ok"] and "空" in refused["message"]
+        assert refused["code"] == "empty"
         assert (await gui("ask_sort"))["count"] == 0
 
 
@@ -115,11 +115,11 @@ def test_bad_ops_are_refused_with_a_reason():
     _doc, applied, failures = B.apply(_box("一"), [
         {"action": "update_entry", "id": "m-9", "category": "会議"},
         {"action": "update_entry", "id": "m-1", "category": "a/b"},
-        {"action": "add_entry", "text": "図", "attachments": [{"path": "x.png"}]},
+        {"action": "add_entry", "text": "図", "attachments": [{"file": "x.png"}]},
         {"action": "rename"},
     ])
     assert not applied and len(failures) == 4
-    assert "未実装" in failures[2].reason
+    assert "attachments" in failures[2].reason
 
 
 def test_a_box_saved_by_the_first_version_still_opens():
@@ -130,13 +130,14 @@ def test_a_box_saved_by_the_first_version_still_opens():
     assert B.load(json.dumps(saved, ensure_ascii=False, indent=2).encode("utf-8")) == saved
 
 
-def test_a_very_long_note_is_kept_whole_and_the_ai_sees_its_head():
+def test_a_very_long_note_is_kept_whole_and_the_ai_sees_its_head(tmp_path):
+    files = Attachments(lambda: tmp_path)
     long = "長い議事録。" * 40_000
     doc = _box(long)
     assert doc["entries"][0]["text"] == long
-    view = S.render_for_llm(doc)
+    view = S.render_for_llm(files, doc)
     assert len(view) < 5_000 and "comp_pad_read(focus='m-1')" in view
-    assert long in S.render_for_llm(doc, "m-1")
+    assert long in S.render_for_llm(files, doc, "m-1")
 
 
 def test_a_hand_written_file_gets_stable_ids():
@@ -146,5 +147,5 @@ def test_a_hand_written_file_gets_stable_ids():
 
 
 @pytest.mark.parametrize("bad", [{"month": "2026-1"}, {"kind": "video"}, {"q": "あ" * 201}])
-def test_search_refuses_bad_filters(bad):
-    assert not S.search(_box("一"), **bad)["ok"]
+def test_search_refuses_bad_filters(bad, tmp_path):
+    assert not S.search(_box("一"), Attachments(lambda: tmp_path), **bad)["ok"]

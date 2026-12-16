@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 
 from comp_sdk import App
@@ -10,7 +11,8 @@ from comp_sdk import App
 from . import board as B
 from .expertise import EXPERTISE
 from .search import render_for_llm
-from .tools import FIRST_DOC_NAME, register_tools
+from .intake import FIRST_DOC_NAME, Intake
+from .tools import register_tools
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -20,6 +22,7 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
     base = Path(root) if root is not None else ROOT
     app = App(base, environ=environ)
     app.gui(base / "web", open_on_start=False)
+    intake = Intake(app)
     app.whiteboard(
         format=B.FORMAT_NAME,
         suffix=".json",
@@ -33,8 +36,8 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         diff=B.diff,
         restore=B.restore,
         describe=B.describe,
-        render_for_llm=render_for_llm,
+        render_for_llm=partial(render_for_llm, intake.files),
     )
     app.expertise(**EXPERTISE)
-    register_tools(app)
+    register_tools(app, intake)
     return app
