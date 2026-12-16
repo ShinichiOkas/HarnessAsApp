@@ -442,6 +442,22 @@ async def test_an_image_read_just_before_the_app_was_killed_is_not_read_again(bo
 
 
 @pytest.mark.asyncio
+async def test_a_file_still_being_written_is_waited_for(tmp_path, monkeypatch):
+    monkeypatch.setattr(intake, "_STABLE_POLL", 0.05)
+    path = tmp_path / "a.png"
+    path.write_bytes(b"1")
+    waiting = asyncio.create_task(intake.wait_until_stable(path))
+    for n in range(2, 12):
+        await asyncio.sleep(0.01)
+        path.write_bytes(b"1" * n)
+        assert not waiting.done()
+    assert await waiting
+    monkeypatch.setattr(intake, "_STABLE_TIMEOUT", 0.2)
+    path.write_bytes(b"")
+    assert not await intake.wait_until_stable(path) and not await intake.wait_until_stable(tmp_path / "無い.png")
+
+
+@pytest.mark.asyncio
 async def test_rereading_picks_images_by_day_and_by_missing_text(box, monkeypatch):
     app, i = box
     day = app.data_dir / "attachments"

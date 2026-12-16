@@ -57,8 +57,8 @@
 | C16 | 読み取った文字・文書の中身でも当たり、抜粋を出す | `W/browse.js:321-336`・`:394-404`・`P/browse.py:329-355` | 済 | |
 | C17 | 変換した文字の読み直しとキャッシュ、隣の `.md` も見る | `P/browse.py:151-186`・`:268-311` | 済 | 要約は盤に写さないので、文字の無い添付は名前だけで当たる |
 | C18 | 検索の道具（カテゴリ・種類・月・件数・続き・誤った引数の断り） | `P/tools_read.py:106-132`・`P/browse.py:415-470` | 済 | `comp_pad_entries` |
-| C19 | 言葉が違っても見つかる意味検索（過去月） | `P/months.py:51-152`・`K/pad-analysis/search.py:252-293` | 未 | 案 5。SDK の口はある。pad へのつなぎと、本物のモデルでの確認はまだ |
-| C20 | 当月は文字の一致（どれか 1 語）で補う | `P/browse.py:493-516` | 未 | 案 5。SDK の口はある。pad へのつなぎはまだ |
+| C19 | 言葉が違っても見つかる意味検索（過去月） | `P/months.py:51-152`・`K/pad-analysis/search.py:252-293` | 一部 | 案 5。`comp_pad_entries(action="recall")` と ☰ の「思い出す」。代役のモデルで通した。本物の fastembed とモデルでは未確認 |
+| C20 | 当月は文字の一致（どれか 1 語）で補う | `P/browse.py:493-516` | 済 | 同上。`recent` に入る。モデルが無くても働く |
 | C21 | 重複したスクリーンショットも、記録どおりに全部出す | `P/browse.py:415-470` | 済 | |
 
 ## 4. 添付
@@ -82,7 +82,7 @@
 | D15 | 画像の文字の読み取り（AI の目） | `P/attachments.py:60-68`・`:133-147` | 済 | 案 2。`comp_pad_attachments` の `get` → `write_text`。AI がいない・2 分答えない時は Windows の OCR |
 | D16 | 画像の文字の読み取り（Windows の OCR） | `P/attachments.py:153-204` | 一部 | 取り込みにつないだ。依存（`pyproject.toml`）が入るまでは「読み取れず」になる |
 | D17 | 画像の文字の読み取り（外に置いた NDLOCR-Lite） | `P/ndl_ocr.py:40-197` | 一部 | ☰ の設定から選べる。本物の NDLOCR-Lite では未確認 |
-| D18 | 読み取り方法の選択と、失敗時の切り替え | `P/attachments.py:79-127`・`:210-234` | 済 | 案 2・7 |
+| D18 | 読み取り方法の選択と、失敗時の切り替え | `P/attachments.py:79-127`・`:210-234` | 一部 | 案 2・7。切り替えは代役で確かめた。本物の Windows の OCR と NDLOCR-Lite では未確認 |
 | D19 | 読み取り前の画像の形式そろえ | `P/attachments.py:237-280` | 済 | |
 | D20 | 日本語の読み取り結果の余分な空白を詰める | `P/ocr_join.py:20-122` | 一部 | Windows の OCR と一緒に働く |
 | D21 | 書き込みが終わるのを待ってから取り込む | `P/ingestion.py:47-71` | 済 | |
@@ -100,11 +100,11 @@
 
 | ID | 機能 | 元の場所 | 状態 | 備考・案 |
 |---|---|---|---|---|
-| E01 | 撮ったスクリーンショットを自動で取り込む | `P/watcher.py:201-256`・`P/ingestion.py:240-252` | 済 | 案 3・4 |
-| E02 | Windows・macOS・Linux の保存先を自動で見つける | `P/watcher.py:47-89` | 済 | 案 4。実機で確かめたのは Windows で場所が分かる所まで。本物のフォルダーからの取り込みは未確認 |
+| E01 | 撮ったスクリーンショットを自動で取り込む | `P/watcher.py:201-256`・`P/ingestion.py:240-252` | 一部 | 案 3・4。見本のフォルダーと本物の PNG で確かめた。OS が撮った物が保存先に入る所は未確認 |
+| E02 | Windows・macOS・Linux の保存先を自動で見つける | `P/watcher.py:47-89` | 一部 | 案 4。Windows で場所が分かる所まで実機で確かめた。macOS と Linux は代役 |
 | E03 | 見張るフォルダーの設定（複数可） | `P/watcher.py:92-137`・`:269-341` | 済 | 案 7。☰ の中の「⚙ 設定」 |
 | E04 | 起動していない間の直近 10 分を拾い直す。二重に取り込まない | `P/watcher.py:140-225`・`P/workers.py:181-187` | 済 | 取り込んだ物を 1 枚ずつ覚えるので、途中で落ちても二重にならない |
-| E05 | 窓を閉じても裏で動き続ける | `M:22`・`M:24`・`P/workers.py:128-179` | 済 | 案 3。窓を閉じても、起こしたホスト（か端末）が終わるまで見張る |
+| E05 | 窓を閉じても裏で動き続ける | `M:22`・`M:24`・`P/workers.py:128-179` | 一部 | 案 3。窓を閉じても、起こしたホスト（か端末）が終わるまで見張る。窓の無い起動で動き続けることは確かめた。本物の窓の × は未確認 |
 | E06 | 生きているかとデータの場所を返す道具 | `P/app.py:27-31` | 済 | `comp_pad_docs(action="list")` の `home` |
 | E07 | 明るい・暗いテーマ | `W/index.html:8-10` | 済 | UI キット |
 
@@ -112,22 +112,22 @@
 
 | ID | 機能 | 元の場所 | 状態 | 備考・案 |
 |---|---|---|---|---|
-| F01 | 月とカテゴリごとの Markdown に残す | `P/storage.py:23-89` | 未 | 案 6 |
-| F02 | その形の Markdown を読む（古い書き方・壊れた塊も） | `P/storage.py:92-166`・`P/browse.py:89-148` | 未 | 案 6 |
-| F03 | 期間で取り出す（境界を含む） | `P/storage.py:169-196` | 一部 | 月での絞り込みだけ |
-| F04 | 前身のアプリのメモの取り込み（試し実行・二度流しても同じ） | `R/scripts/import_ainotebook_to_pad.py:84-210` | 未 | 案 6 |
-| F05 | 保存済みの要約・空白の手直し | `R/scripts/fix_pad_code_fence_summaries.py:221`・`R/scripts/fix_pad_ocr_spacing.py:111` | 未 | 取り込みの時に直す |
+| F01 | 月とカテゴリごとの Markdown に残す | `P/storage.py:23-89` | 済 | 案 6。`action="export"` と ☰ の「出し入れ」。元の読み取りコードで読み直して一致 |
+| F02 | その形の Markdown を読む（古い書き方・壊れた塊も） | `P/storage.py:92-166`・`P/browse.py:89-148` | 済 | 案 6。読めない塊は飛ばさず、場所を知らせる |
+| F03 | 期間で取り出す（境界を含む） | `P/storage.py:169-196` | 済 | `start`・`end`。☰ の「思い出す」でも、言葉を空にすれば期間の全部が出る |
+| F04 | 前身のアプリのメモの取り込み（試し実行・二度流しても同じ） | `R/scripts/import_ainotebook_to_pad.py:84-210` | 済 | 案 6。`action="import"` と ☰ の「出し入れ」。取り込み元の場所は人が選ぶ |
+| F05 | 保存済みの要約・空白の手直し | `R/scripts/fix_pad_code_fence_summaries.py:221`・`R/scripts/fix_pad_ocr_spacing.py:111` | 済 | 取り込む時に直す。元のファイルは変えない |
 | F06 | 画像の文字の読み取りのやり直し（日付・方法を選ぶ） | `R/scripts/reocr_pad_attachments.py:109-118` | 済 | `comp_pad_attachments` の `unread` と `reread` |
 
 ## 7. まとめ・分析
 
 | ID | 機能 | 元の場所 | 状態 | 備考・案 |
 |---|---|---|---|---|
-| G01 | 期間とトピックを決めて、漏れなく取り出す | `K/pad-analysis/process.py:30-32` | 一部 | 月と言葉まで。日付の範囲は未 |
-| G02 | 期間の要約・トピックの集約・やることの抜き出し・傾向 | `K/pad-analysis/SKILL.md:42-62` | 未 | 案 8 |
-| G03 | 1 日のまとめ | `K/pad-daily-summary/SKILL.md:24-98` | 未 | 案 8 |
-| G04 | 予定・画面の履歴との突き合わせ | `K/pad-analysis/SKILL.md:99-141`・`K/pad-daily-summary/SKILL.md:46-75` | 未 | 案 8 |
-| G05 | 答えに出典と画像を添える | `K/pad-analysis/SKILL.md:142-176` | 未 | 案 8 |
+| G01 | 期間とトピックを決めて、漏れなく取り出す | `K/pad-analysis/process.py:30-32` | 済 | `start`・`end`・`topic`・`oldest_first`。200 件を超える分は `offset` で最後まで読む |
+| G02 | 期間の要約・トピックの集約・やることの抜き出し・傾向 | `K/pad-analysis/SKILL.md:42-62` | 済 | 案 8。`skills/comp-pad/analysis.md` |
+| G03 | 1 日のまとめ | `K/pad-daily-summary/SKILL.md:24-98` | 済 | 同上の「5. 1 日のまとめ」 |
+| G04 | 予定・画面の履歴との突き合わせ | `K/pad-analysis/SKILL.md:99-141`・`K/pad-daily-summary/SKILL.md:46-75` | 一部 | 同上の「3. ほかの記録と突き合わせる」。予定と履歴は代役で試した。本物では未確認 |
+| G05 | 答えに出典と画像を添える | `K/pad-analysis/SKILL.md:142-176` | 済 | 同上の「4. 答え方」。AI は画像を自分で見られる（元は見られない） |
 
 ## 8. ルールに合わせて形を変える物
 
@@ -137,20 +137,26 @@
 2. **AI の目による文字の読み取り（L01）** — 接続中の AI が `comp_pad_attachments` で画像を受け取り、読んだ文字を書き戻す。AI がいない時は、LLM ではない Windows の OCR か NDLOCR-Lite で読む。
 3. **常駐（MCP の親が終わるとアプリも終わる）** — 窓を閉じてもアプリは動き続け、見張りも止まらない。終わるのは、起こしたホストか端末が閉じた時。人が `--open-on-start` で先に起動した物には、後から AI が相乗りする。ログイン時の自動起動が要るなら SDK に口を足す。
 4. **見張り（M02・M06: 起動しただけで仕事をしない、P01: ホームを推測しない）** — 初めから有効で、人が窓を開いた時に始まる。ホストが起動しただけ・AI がツールを使っただけでは、画面を写した物を取り込まない。始まる前の直近 10 分の分は、開いた時に拾う。保存先は OS に聞く（Windows は「画像」フォルダー、macOS は `screencapture` の設定、Linux は `xdg-user-dir`）。画面の無い起動（`--ui headless`）では、人が決めたフォルダーだけを見張る。
-5. **意味検索（D01・R03: ほかのアプリの部品を使わない、写さない）** — SDK の公開の口を使う。増分の索引と文字の一致での検索は `comp_sdk.text_index`（`comp-note` から移した物）、意味検索は `comp_sdk.embedding`（新しく足した物。`comp-note` の検索は文字の一致だけ）。
-6. **月とカテゴリごとの Markdown（盤は 1 つのファイル）** — 箱が正。Markdown は書き出しと取り込みで行き来する。カテゴリ名はファイル名に使える字だけを許している。
+5. **意味検索（D01・R03: ほかのアプリの部品を使わない、写さない）** — SDK の公開の口を使う。増分の索引と文字の一致での検索は `comp_sdk.text_index`（`comp-note` から移した物）、意味検索は `comp_sdk.embedding`（新しく足した物。`comp-note` の検索は文字の一致だけ）。索引は箱ごとに `index/`、モデルはデータ領域の `models/`（一時フォルダーに同じモデルがあれば写す。無ければ、人が ☰ の「思い出す」のボタンで取得する）。モデルが使えない時は、その旨を返し、過去の月は語の重なりで、当月は文字の一致で探す。
+6. **月とカテゴリごとの Markdown（盤は 1 つのファイル）** — 箱が正。Markdown は書き出しと取り込みで行き来する（`notes_md.py` が形、`transfer.py` が出し入れ）。書き出しは毎回新しいフォルダーを作る。取り込みは、メモの id を時刻と中身から決めるので、二度流しても、箱の中で仕分け直したり直したりした後でも増えない。カテゴリ名はファイル名に使える字だけを許している。
 7. **設定（P01・P02）** — アプリのデータ領域の `settings.json` に置き、☰ の「⚙ 設定」で変える（人だけの操作）。鍵の名前は元と同じ `watch_dir`・`ocr_engine`・`ndlocr_dir` に、止めるための `watch` を足した。環境変数は `COMP_PAD_WATCH_DIR`・`COMP_PAD_OCR_ENGINE`・`COMP_PAD_NDLOCR_DIR`。
-8. **分析と 1 日のまとめ（L01）** — 手順を `skills/comp-pad/SKILL.md` に書き、AI が `comp_pad_entries` で集めて書く。予定や画面の履歴は、AI の側にその道具がある時だけ使う。
+8. **分析と 1 日のまとめ（L01）** — 手順を `skills/comp-pad/analysis.md`（`SKILL.md` の §7 から読む）に書き、AI が `comp_pad_entries` で集めて書く。予定や画面の履歴は、AI の側にその道具がある時だけ使う。
 9. **箱の大きさ（盤は 1 つのファイル）** — 版の履歴は SDK が前の版との差分で持つ。200 字のメモ 2,000 件（1.4 MB）の箱に 200 回書き足して、履歴は 7.5 MB、1 件の追加は 0.03 秒。
 
-## 9. 作る順番
+## 9. 残り
 
-1. 添付（D01〜D13・D21〜D30・C03・C15・A08）: 済。
-2. 読み取り方法の選択・AI に読ませる・文書の中身（D14〜D20・C16・C17・F06・B06）: 済（D14・D16・D17・D20 は本物での確かめが残る）。
-3. スクリーンショットの見張りと設定（E01〜E05）: 済。
-4. まとめ・分析（G01〜G05・F03）。
-5. 以前のメモの取り込みと Markdown の書き出し（F01・F02・F04・F05）。
-6. 意味検索（C19・C20）: SDK の口は済。pad へのつなぎと、本物のモデルでの確認が残る。
+作る物は残っていない。「一部」の物は、次を本物で確かめれば「済」になる。
+
+| 物 | 確かめること |
+|---|---|
+| B01 | AI がいない間は分類されない（案 1 のとおりで、作り足す物は無い） |
+| C19 | `install.bat` の後、☰ の「思い出す」で、言葉の違う過去のメモが見つかる |
+| D14 | Word・Excel・PowerPoint・PDF を落とすと、要約が出て、中の言葉で見つかる |
+| D16・D18・D20 | AI が待ち受けていない時に撮った日本語のスクリーンショットの文字が、空白で刻まれずに読める |
+| D17・D18 | ☰ の設定で NDLOCR-Lite の場所を選ぶと、それで読む |
+| E01・E02 | Win+PrintScreen で撮った物が、取り込み待ちに出る。macOS と Linux の保存先 |
+| E05 | 窓を × で閉じた後に撮った物が、次に開いた時に入っている |
+| G04 | 本物の予定と画面の履歴での突き合わせ |
 
 ## 10. 元と違う所
 
@@ -164,9 +170,51 @@
 - 見張りの仕組み。元は watchdog の通知、こちらは 1 秒おきの見回り。届くまでが最大 1 秒延び、依存が 1 つ減る。見張り始めた時に無かったフォルダーも、出来れば見張る。
 - 画像を読む人。元はアプリが自分で LLM を呼ぶ。こちらは待ち受けている AI に渡し、いなければ Windows の OCR で読む（§8 の 2）。
 - 設定のフォルダーに `~` は使えない（完全な場所で書く）。
+- ☰ の中の「思い出す」と「出し入れ」。元は、意味検索は AI からだけ、取り込みはスクリプト。「入力」と「探す」の画面は変えていない。
+- 意味検索の中身。元は、過去の月のメモを LLM で概念の網（グラフ）にし、語が概念の名前に当たった物も返す。アプリは LLM を呼べない（L01）ので、代わりに過去の月を語の重なりでも探して返す（`past_by_words`）。また、元が索引に入れない画像の文字と文書の中身も、過去の月の意味検索で当たる。
+- 取り込みで、元の読み手が捨てる物も拾う。本文の中の区切り線で切れた続きは前のメモに戻し、読めない塊は場所を知らせる。
+- 取り込む時刻と書き出す時刻は、元と同じ日本時間・秒まで。箱の中の時刻は時差付き。
 - 保存の形。元は月とカテゴリごとの Markdown、こちらは 1 つの箱（§8 の 6）。送信後に出る保存先も箱のファイルになる。
 
 ## 11. 元でも無い物（移植の対象外）
 
 - 元でも未着手: カテゴリの名前変更・統合・メモの付け替え、AI による仕分けのやり直し（`R/plan/done/PAD3.md:58-64`）。
 - 元で廃止済み: タスクトレイ、固定ポート、SSE の通知。
+
+## 12. 「済」を確かめた方法
+
+「画面」は、隔離したデータで本物のプロセスを起こし、Edge（画面なし・760×480）で実際に操作した物（2026-12-17）。OS の既定のアプリで開く所（A08・C15・D09）は、渡す場所までを確かめ、アプリは起こしていない。ほかは `tests/` のテスト。
+
+| ID | 確かめた方法 |
+|---|---|
+| A01〜A09・A11・A12 | 画面。A04 は `test_empty_notes_are_refused`、A09 は `test_a_note_written_in_the_gui_is_sorted_by_the_ai_and_found_by_both` も |
+| A10 | `test_the_gui_and_the_ai_recall_a_past_note_with_other_words`（AI の口で `add_entry`） |
+| B02・B03 | `expertise/rules/pad.md` を `comp_pad_materials` で渡す。使えない名前は `test_bad_ops_are_refused_with_a_reason` |
+| B04・B05 | `test_a_note_written_in_the_gui_is_sorted_by_the_ai_and_found_by_both` |
+| B06 | `test_a_screenshot_is_read_by_the_ai_sent_and_found_and_never_comes_twice` |
+| C01〜C15 | 画面 |
+| C16・C17 | `test_the_whole_text_of_a_screenshot_is_found_with_an_excerpt`・`test_a_document_is_found_by_what_is_inside`・`test_text_that_arrives_or_changes_later_is_found` |
+| C18 | `test_search_refuses_bad_filters`・`test_a_period_takes_both_ends_and_bad_ones_are_refused` |
+| C20 | `test_past_months_by_meaning_and_this_month_by_any_word`・`test_the_gui_and_the_ai_recall_a_past_note_with_other_words` |
+| C21 | `test_a_screenshot_recorded_twice_is_shown_twice` |
+| D01〜D05・D07〜D12 | 画面 |
+| D06・D30 | `test_names_contents_and_places_that_are_refused`・`test_text_outside_the_data_folder_is_not_read` |
+| D13・D24 | `test_files_become_one_note_with_the_text_and_open_from_the_list` |
+| D15 | `test_a_screenshot_is_read_by_the_ai_sent_and_found_and_never_comes_twice`・`test_what_the_ai_wrote_meanwhile_is_not_replaced` |
+| D19 | `test_picture_is_normalized_for_ocr_and_cleaned_up`・`test_every_picture_format_reaches_ocr_as_png` |
+| D21 | `test_a_file_still_being_written_is_waited_for` |
+| D22 | `test_converting_ends_whether_or_not_the_text_could_be_read` |
+| D23 | `test_the_summary_is_the_first_line_of_the_body` |
+| D25・D26・D28 | `test_attachments_nobody_sent_become_notes_of_their_own` |
+| D27 | `test_a_taken_item_survives_until_the_note_is_written` |
+| D29 | `test_thumbnails_keep_transparency_and_stay_in_range`・`test_the_ai_gets_every_picture_in_a_form_it_can_take` |
+| E03 | `test_settings_win_over_the_environment_and_bad_values_change_nothing` |
+| E04 | `test_a_restart_picks_up_only_recent_ones_that_were_not_taken`・`test_one_that_could_not_be_taken_is_tried_at_the_next_start` |
+| E06 | 共通のツール（`test_sdk_public_api.py`） |
+| E07 | 画面 |
+| F01・F02・F04 | `test_what_was_taken_in_and_written_out_reads_the_same_in_the_old_app`・`test_both_the_gui_and_the_ai_take_in_and_write_out` と画面。元のアプリの読み取りコードでも、作った 600 件・添付 346 件が一致 |
+| F03 | `test_a_period_takes_both_ends_and_bad_ones_are_refused` と画面 |
+| F05 | `test_text_split_into_letters_is_joined_but_what_an_ai_read_is_left`・`test_the_oldest_style_and_half_written_attachments_are_read` |
+| F06 | `test_rereading_picks_images_by_day_and_by_missing_text`・`test_the_ai_lists_rereads_and_is_told_what_is_wrong` |
+| G01 | `test_a_long_period_is_read_to_the_end_without_a_gap` |
+| G02・G03・G05 | 手順書だけを渡した別の AI に、見本の箱（265 件）で期間の傾向・トピックの集約・やることの抜き出し・1 日のまとめを書かせた（2026-12-17） |
