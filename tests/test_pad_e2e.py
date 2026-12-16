@@ -21,7 +21,7 @@ from comp_pad_app import search as S
 from comp_pad_app.attachments import Attachments
 
 
-HUMAN_ONLY = {f"comp_pad_{n}" for n in ("add", "attach", "detach", "open", "ask_sort", "opened", "settings")}
+HUMAN_ONLY = {f"comp_pad_{n}" for n in ("add", "attach", "detach", "open", "ask_sort", "opened", "settings", "fetch_model")}
 
 
 @asynccontextmanager

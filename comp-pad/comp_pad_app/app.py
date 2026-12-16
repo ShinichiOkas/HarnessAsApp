@@ -12,6 +12,7 @@ from . import board as B
 from .expertise import EXPERTISE
 from .search import render_for_llm
 from .intake import FIRST_DOC_NAME, Intake
+from .recall import Recall
 from .tools import register_tools
 from .transfer import Transfer
 
@@ -40,5 +41,5 @@ def build_app(environ: Mapping[str, str] | None = None, root: Path | None = None
         render_for_llm=partial(render_for_llm, intake.files),
     )
     app.expertise(**EXPERTISE)
-    register_tools(app, intake, Transfer(app, intake.files, FIRST_DOC_NAME))
+    register_tools(app, intake, Recall(app, intake.files), Transfer(app, intake.files, FIRST_DOC_NAME))
     return app

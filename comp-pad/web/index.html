@@ -112,6 +112,21 @@
             <div class="set-foot"><button type="submit" class="ms-btn primary">保存</button><span data-ui="note" class="set-note" role="status"></span></div>
         </form>
     </template>
+    <template id="pad-recall">
+        <form class="pad-settings">
+            <label class="set-row"><span>思い出したいこと（文でも。言葉が違っても、意味の近い過去のメモを見つけます）</span>
+                <input type="text" data-ui="q" maxlength="200" spellcheck="false"></label>
+            <div class="set-period">
+                <label class="set-row"><span>いつから</span><input type="date" data-ui="start"></label>
+                <label class="set-row"><span>いつまで</span><input type="date" data-ui="end"></label>
+            </div>
+            <div class="set-foot"><button type="submit" class="ms-btn primary">探す</button><span data-ui="note" class="set-note" role="status"></span></div>
+            <button type="button" class="ms-btn sm" data-ui="fetch" hidden>意味検索のモデルを取得する（約 250 MB）</button>
+            <p class="set-state">言葉を空にして期間だけ入れると、その期間のメモを古い順に全部出します。</p>
+            <div data-ui="results"></div>
+            <button type="button" class="ms-btn sm" data-ui="more" hidden></button>
+        </form>
+    </template>
     <template id="pad-transfer">
         <div class="pad-settings">
             <h3>📥 以前のメモを取り込む</h3>
@@ -135,6 +150,7 @@
     <script src="input.js"></script>
     <script src="browse.js"></script>
     <script src="settings.js"></script>
+    <script src="recall.js"></script>
     <script src="transfer.js"></script>
 </body>
 </html>

@@ -13,11 +13,12 @@ from . import search as S
 from .attachments import THUMB_EDGE, AttachmentError, open_in_os
 from .intake import Intake
 from .reading import AI_PROMPT, is_image
+from .recall import TOP_DEFAULT, Recall
 from .texts import LOCAL_ENGINES
 from .transfer import Transfer
 
 
-def register_tools(app: App, intake: Intake, transfer: Transfer) -> None:
+def register_tools(app: App, intake: Intake, recall: Recall, transfer: Transfer) -> None:
     files = intake.files
 
     def no_doc() -> dict[str, Any]:
@@ -29,13 +30,15 @@ def register_tools(app: App, intake: Intake, transfer: Transfer) -> None:
         start: str = "", end: str = "", topic: str = "", oldest_first: bool = False, limit: int = 0, offset: int = 0,
         path: str = "", dry_run: bool = True,
     ) -> dict[str, Any]:
-        """メモを探す・取り出す・ファイルと行き来する。action は次のどれか。
+        """メモを探す・取り出す・思い出す・ファイルと行き来する。action は次のどれか。
         find: 新しい順（oldest_first=true なら古い順）に探す。q は空白区切りですべてを含む物（200 字まで。本文・添付の名前・
         画像から読み取った文字・文書の中身を見る）、category はカテゴリ名（未分類は inbox）、kind は image・file
         （それぞれ画像・ほかの添付を含む物）・text（添付の無い物）、month は YYYY-MM、start と end は期間（YYYY-MM-DD。両端を含む）、
         topic はカテゴリ名か中身に含む 1 語。1 回に limit 件（省くと 50、200 まで）。has_more の間は offset を進めて続きを読む。
         カテゴリと月ごとの件数も返す。attachments の file は原本の、converted_file は読み取った文字の場所（まだ無ければ空）。
         matches は当たった所と前後の抜粋で、where は text（本文）・name（添付の名前）・ocr（画像の文字）・file_text（文書の中身）。
+        recall: 言葉が違っても q（文でよい）に意味の近い物を思い出す。past は過去の月を意味で、past_by_words は語の重なりで、
+        recent は当月を文字の一致（どれか 1 語）で見つけた物。start・end で絞れる。limit は省くと 8。
         export: 箱の全部を、月とカテゴリごとの Markdown と添付にして、path（省くとアプリの exports）の中の新しいフォルダーに書き出す。
         import: path のフォルダーにあるその形のメモを箱に足す。path はユーザーに聞く。初めは dry_run=true のまま件数を見せ、
         承知をもらってから dry_run=false で取り込む。二度取り込んでも増えず、元のファイルは変えない。"""
@@ -45,13 +48,15 @@ def register_tools(app: App, intake: Intake, transfer: Transfer) -> None:
                 return await transfer.export(path)
             case "import":
                 return await transfer.bring_in(path, dry_run=dry_run, by=caller)
-            case "find" if snap is None:
+            case "find" | "recall" if snap is None:
                 return no_doc()
             case "find":
                 return await asyncio.to_thread(
                     S.search, snap.doc, files, q=q, category=category, kind=kind, month=month, start=start, end=end,
                     topic=topic, oldest_first=oldest_first, limit=limit or S.LIMIT_DEFAULT, offset=offset)
-        return {"ok": False, "code": "bad_action", "message": "action は find・export・import のどれかです。"}
+            case "recall":
+                return await recall.search(snap.doc_id, snap.doc, q, start=start, end=end, top=limit or TOP_DEFAULT)
+        return {"ok": False, "code": "bad_action", "message": "action は find・recall・export・import のどれかです。"}
 
     @app.tool
     async def comp_pad_attachments(
@@ -105,6 +110,11 @@ def register_tools(app: App, intake: Intake, transfer: Transfer) -> None:
     async def comp_pad_settings(values: dict[str, Any]) -> dict[str, Any]:
         """設定（watch・watch_dir・ocr_engine・ndlocr_dir）のうち、渡した物を変える。すぐに効く。"""
         return await intake.change_settings(values)
+
+    @app.human_tool
+    async def comp_pad_fetch_model() -> dict[str, Any]:
+        """意味検索のモデル（約 250 MB）をインターネットから取ってくる。"""
+        return await recall.fetch_model()
 
     @app.human_tool
     async def comp_pad_add(text: str) -> dict[str, Any]:

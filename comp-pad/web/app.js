@@ -1,5 +1,5 @@
 /* comp-pad の頁の組み立て: 殻（CompScribe）を載せ、「入力」と「探す」の 2 つのタブを切り替える。
- * 入力の中身は input.js、探すの中身は browse.js、☰ の中は settings.js と transfer.js（どれも Pad に足す）。会話・履歴・資料などの共通の仕組みは ☰ の中にある。 */
+ * 入力の中身は input.js、探すの中身は browse.js、☰ の中は settings.js・recall.js・transfer.js（どれも Pad に足す）。会話・履歴・資料などの共通の仕組みは ☰ の中にある。 */
 (function (global) {
     'use strict';
 
@@ -87,7 +87,8 @@
             titlebar: mountTabs,
             chatTools: mountAsk,
             chatCopy: true,
-            tabs: [{ id: 'settings', label: '⚙ 設定', mount: pad.settings.mount }, { id: 'transfer', label: '出し入れ', mount: pad.transfer.mount }],
+            tabs: [{ id: 'settings', label: '⚙ 設定', mount: pad.settings.mount }, { id: 'recall', label: '思い出す', mount: pad.recall.mount },
+                { id: 'transfer', label: '出し入れ', mount: pad.transfer.mount }],
             render: render,
         });
         pad.settings.opened();

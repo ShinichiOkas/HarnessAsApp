@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "書き留めた断片を 1 つのメモ箱にため、AI が仕分け、双方が後から探して使うコンパニオンアプリ"
 requires-python = ">=3.11"
 dependencies = [
-    "comp-sdk>=0.1.0",
+    "comp-sdk[semantic]>=0.1.0",
     "Pillow>=10.0",
     "markitdown[docx,xlsx,pptx,pdf]>=0.1",
     "winrt-Windows.Media.Ocr>=3.0.0; sys_platform == 'win32'",
