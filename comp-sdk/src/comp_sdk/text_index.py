@@ -311,16 +311,17 @@ class TextIndex:
 
     @staticmethod
     def _record(conn: sqlite3.Connection, group: str, item: Item, status: str, error: str | None) -> int:
-        (row,) = conn.execute(
-            """
-            INSERT INTO files(folder_key, rel_path, mtime_ns, size, status, error_msg) VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(folder_key, rel_path) DO UPDATE SET
-                mtime_ns = excluded.mtime_ns, size = excluded.size, status = excluded.status, error_msg = excluded.error_msg
-            RETURNING id
-            """,
+        row = conn.execute("SELECT id FROM files WHERE folder_key = ? AND rel_path = ?", (group, item.key)).fetchone()
+        if row is not None:
+            conn.execute(
+                "UPDATE files SET mtime_ns = ?, size = ?, status = ?, error_msg = ? WHERE id = ?",
+                (*item.stamp, status, error, row["id"]),
+            )
+            return int(row["id"])
+        return conn.execute(
+            "INSERT INTO files(folder_key, rel_path, mtime_ns, size, status, error_msg) VALUES (?, ?, ?, ?, ?, ?)",
             (group, item.key, *item.stamp, status, error),
-        ).fetchall()
-        return int(row["id"])
+        ).lastrowid
 
     def remove(self, group: str) -> None:
         with self._lock, self._connect() as conn:
