@@ -1,0 +1,16 @@
+{
+  "format": "comp-app/1",
+  "id": "comp-pad",
+  "tool_prefix": "comp_pad",
+  "label": "comp-pad（何でも放り込むメモ箱）",
+  "icon": "🗂",
+  "summary": "ユーザーが書き留めた断片を 1 つのメモ箱にため、AI がカテゴリに仕分け、双方が後から探して使う",
+  "version": "0.1.0",
+  "entry": "comp_pad_app",
+  "requires_python": ">=3.11",
+  "ui": {
+    "kit": ["scribe"],
+    "scribe": {"layout": "document"},
+    "window": {"width": 1120, "height": 720}
+  }
+}

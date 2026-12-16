@@ -19,6 +19,10 @@
     "comp-note": {
       "command": "venv/Scripts/python.exe",
       "args": ["-P", "-m", "comp_note_app", "--workspace", "."]
+    },
+    "comp-pad": {
+      "command": "venv/Scripts/python.exe",
+      "args": ["-P", "-m", "comp_pad_app", "--scratchpad"]
     }
   }
 }

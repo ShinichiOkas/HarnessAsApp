@@ -28,6 +28,7 @@ HarnessAsApp/
 ├── comp-slide/          # コンパニオン第3弾: ストーリーボード設計・PowerPoint(PPTX)生成・編集・プレビュー（コマンド: comp-slide）
 ├── comp-write/          # コンパニオン第4弾: Markdown 共同執筆・段落差分編集・画像管理・埋め込み書出（コマンド: comp-write）
 ├── comp-note/           # コンパニオン第5弾: ローカル RAG 索引・検索・出典付き要約/レポート/FAQ・共同編集（コマンド: comp-note）
+├── comp-pad/            # コンパニオン第6弾: 何でも放り込むメモ箱・AI の仕分け・検索（コマンド: comp-pad）
 └── tests/               # SDK および各コンパニオンの自動テストスイート
 ```
 
@@ -75,6 +76,7 @@ MCP サーバーは **stdio のコマンド実行型** で動作します（HTTP
 
 ```bat
 venv\Scripts\python.exe -m comp_graph_app --open-on-start --workspace .
+venv\Scripts\python.exe -m comp_pad_app --open-on-start --scratchpad
 ```
 
 - `--workspace <dir>`: 図ファイルを保存・一覧する作業フォルダー（省略時は `--scratchpad` 相当のユーザー領域 `~/.comp-apps/<app-id>/data/`、または指定ディレクトリ）。

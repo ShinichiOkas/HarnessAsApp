@@ -1,0 +1,128 @@
+"""comp-pad: 人が GUI で書き、AI が MCP で仕分け、双方が探せるまでを本物の stdio と HTTP で通す。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+import pytest
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from comp_pad_app import board as B
+from comp_pad_app import search as S
+
+
+@asynccontextmanager
+async def running_pad(home: Path):
+    """(AI の口, 人の GUI の口)。どちらもツール名と引数を渡すと結果の dict を返す。"""
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-P", "-m", "comp_pad_app", "--scratchpad", "--ui", "headless"],
+        env={**os.environ, "COMP_APP_HOME": str(home)},
+    )
+    async with stdio_client(params) as streams, ClientSession(*streams) as session, httpx.AsyncClient(timeout=30) as http:
+        await session.initialize()
+        assert len((await session.list_tools()).tools) == 8
+
+        async def ai(name: str, **args):
+            return json.loads((await session.call_tool(f"comp_pad_{name}", args)).content[0].text)
+
+        url = json.loads(next(home.rglob("instance.json")).read_text(encoding="utf-8"))["gui_url"].rstrip("/")
+        token = re.search(r'comp-csrf-token"\s+content="([^"]+)"', (await http.get(url + "/")).text)[1]
+
+        async def gui(name: str, **args):
+            r = await http.post(f"{url}/api/tools/comp_pad_{name}", json=args, headers={"X-Comp-Token": token, "Origin": url})
+            assert r.status_code == 200, r.text
+            return r.json()["result"]
+
+        yield ai, gui
+
+
+@pytest.mark.asyncio
+async def test_a_note_written_in_the_gui_is_sorted_by_the_ai_and_found_by_both(tmp_path):
+    async with running_pad(tmp_path) as (ai, gui):
+        first = await gui("add", text="A社との打ち合わせ。見積は来週まで")
+        assert first["ok"] and first["category"] == "inbox" and not first["listening"]
+
+        heard = await ai("listen", timeout=5)  # 待つ前に書かれたメモも届く
+        assert heard["event"] == "human_message"
+        assert first["id"] in heard["board_view"]
+
+        sorted_ = await ai(
+            "write", ops=[{"action": "update_entry", "id": first["id"], "category": "会議"}],
+            base_revision=heard["revision"], reply="会議に入れました",
+        )
+        assert sorted_["ok"] and not sorted_["failures"]
+
+        waiting = asyncio.create_task(ai("listen", timeout=20))  # 待っている間に書いたメモで起きる
+        await asyncio.sleep(0.5)
+        second = await gui("add", text="牛乳を買う")
+        assert second["listening"]
+        assert second["id"] in (await asyncio.wait_for(waiting, 10))["board_view"]
+
+        by_word = await gui("entries", q="a社　見積")
+        assert [(e["id"], e["category"]) for e in by_word["entries"]] == [(first["id"], "会議")]
+        assert by_word["categories"] == [{"name": "inbox", "count": 1}, {"name": "会議", "count": 1}]
+        assert [e["id"] for e in (await ai("entries"))["entries"]] == [second["id"], first["id"]]
+        assert (await ai("attachments"))["code"] == "not_implemented"
+
+    async with running_pad(tmp_path) as (ai, _gui):  # 起動し直しても残っている
+        assert (await ai("entries", category="会議"))["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_empty_notes_are_refused_and_the_ai_cannot_use_gui_only_tools(tmp_path):
+    async with running_pad(tmp_path) as (ai, gui):
+        refused = await gui("add", text="　 ")
+        assert not refused["ok"] and "空" in refused["message"]
+        assert (await gui("ask_sort"))["count"] == 0
+
+
+def _box(*texts: str) -> dict:
+    doc, _applied, failures = B.apply(B.empty(), [
+        {"action": "add_entry", "id": f"m-{i}", "at": f"2026-0{i}-01T09:00:00+09:00", "text": t} for i, t in enumerate(texts, 1)
+    ])
+    assert not failures
+    return doc
+
+
+def test_sorting_and_rewriting_the_same_note_do_not_collide():
+    doc = _box("下書き")
+    assert not B.touches(doc, {"action": "update_entry", "id": "m-1", "category": "会議"}) & B.touches(
+        doc, {"action": "update_entry", "id": "m-1", "text": "清書"})
+
+
+def test_diff_and_restore_rebuild_the_other_side():
+    old, new = _box("一", "二"), _box("一を直した")
+    assert B.apply(json.loads(json.dumps(old)), B.diff(old, new))[0]["entries"] == new["entries"]
+    back = B.restore(new, old, {"entry:m-2:text"})  # 消えたメモだけを戻し、本文の直しには触れない
+    assert [(o["action"], o["id"]) for o in back] == [("add_entry", "m-2")]
+
+
+def test_bad_ops_are_refused_with_a_reason():
+    _doc, applied, failures = B.apply(_box("一"), [
+        {"action": "update_entry", "id": "m-9", "category": "会議"},
+        {"action": "update_entry", "id": "m-1", "category": "a/b"},
+        {"action": "add_entry", "text": "図", "attachments": [{"path": "x.png"}]},
+        {"action": "rename"},
+    ])
+    assert not applied and len(failures) == 4
+    assert "未実装" in failures[2].reason
+
+
+def test_a_hand_written_file_gets_stable_ids():
+    data = json.dumps({"entries": [{"text": "同じ"}, {"text": "同じ"}]}).encode()
+    ids = [e["id"] for e in B.load(data)["entries"]]
+    assert len(set(ids)) == 2 and ids == [e["id"] for e in B.load(data)["entries"]]
+
+
+@pytest.mark.parametrize("bad", [{"month": "2026-1"}, {"kind": "video"}, {"q": "あ" * 201}])
+def test_search_refuses_bad_filters(bad):
+    assert not S.search(_box("一"), **bad)["ok"]

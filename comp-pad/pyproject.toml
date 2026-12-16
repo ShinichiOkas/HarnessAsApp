@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling>=1.20"]
+build-backend = "hatchling.build"
+
+[project]
+name = "comp-pad"
+version = "0.1.0"
+description = "書き留めた断片を 1 つのメモ箱にため、AI が仕分け、双方が後から探して使うコンパニオンアプリ"
+requires-python = ">=3.11"
+dependencies = ["comp-sdk>=0.1.0"]
+
+[project.scripts]
+comp-pad = "comp_pad_app.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["comp_pad_app"]

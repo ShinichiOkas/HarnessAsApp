@@ -1,0 +1,41 @@
+/* comp-pad の頁。色と寸法は UI キットのトークンを使う。 */
+.ms-shell .cp-root { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; padding: 52px 16px 44px; }
+.ms-shell .cp-root [hidden] { display: none; }
+.ms-shell .cp-bar, .ms-shell .cp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
+.ms-shell .cp-grow { flex: 1; }
+.ms-shell .cp-tabs { display: flex; gap: 4px; }
+.ms-shell .cp-tab, .ms-shell .cp-chip, .ms-shell .cp-cat {
+  border: 1px solid transparent; border-radius: 999px; padding: 4px 12px; background: var(--pill-bg); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer;
+}
+.ms-shell .cp-tab { font-size: 13px; background: transparent; color: var(--muted); }
+.ms-shell .cp-tab[aria-selected="true"], .ms-shell .cp-chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.ms-shell .cp-unsorted, .ms-shell .cp-count, .ms-shell .cp-hint, .ms-shell .cp-status { color: var(--muted); font-size: 12px; }
+.ms-shell .cp-status.ok { color: var(--accent); }
+.ms-shell .cp-status.err, .ms-shell .cp-hint.err { color: var(--chip-err-ink); }
+.ms-shell .cp-not-yet { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--chip-warn-bg); color: var(--chip-warn-ink); font-size: 10px; font-weight: 600; }
+.ms-shell .cp-view { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.ms-shell .cp-view h2 { margin: 0; font-size: 12px; color: var(--muted); font-weight: 600; }
+.ms-shell .cp-attach, .ms-shell .cp-compose { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.ms-shell .cp-attach { flex: 1 1 150px; max-width: 240px; }
+.ms-shell .cp-compose { flex: 3 1 300px; }
+.ms-shell .cp-drop { margin-top: auto; padding: 16px 8px; border: 1px dashed var(--line); border-radius: 8px; text-align: center; font-size: 12px; color: var(--muted); }
+.ms-shell .cp-text { flex: 1 1 120px; min-height: 90px; resize: none; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--input-bg); color: var(--ink); font: inherit; font-size: 14px; line-height: 1.7; }
+.ms-shell .cp-text:focus, .ms-shell .cp-q:focus { outline: none; border-color: var(--accent); }
+.ms-shell .cp-recent { flex: 1 1 120px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.ms-shell .cp-recent .cp-body { max-height: 3.4em; }
+.ms-shell .cp-browse { flex-direction: column; }
+.ms-shell .cp-q { flex: 1; min-width: 160px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--input-bg); color: var(--ink); font: inherit; }
+.ms-shell .cp-browse select { padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--input-bg); color: var(--ink); font: inherit; font-size: 12px; max-width: 180px; }
+.ms-shell .cp-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ms-shell .cp-results { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.ms-shell .cp-card { flex: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.ms-shell .cp-card.changed { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft-strong); }
+.ms-shell .cp-card header { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.ms-shell .cp-cat { padding: 0 8px; background: var(--accent-soft); color: var(--accent); }
+.ms-shell .cp-cat.inbox { background: var(--chip-note-bg); color: var(--chip-note-ink); }
+.ms-shell .cp-body { max-height: 13.6em; overflow: hidden; cursor: pointer; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.ms-shell .cp-body.expanded { max-height: none; }
+.ms-shell .cp-body > :first-child { margin-top: 4px; }
+.ms-shell .cp-body > :last-child { margin-bottom: 0; }
+.ms-shell .cp-later { padding: 12px; font-size: 13px; }
+.ms-shell .cp-later p { margin: 4px 0 12px; }
