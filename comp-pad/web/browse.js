@@ -111,7 +111,7 @@
         ]);
         if (entry.text) out.appendChild(body(entry, terms));
         if (entry.attachments.length) out.appendChild(el('div', { class: 'entry-atts' }, entry.attachments.map(function (a) {
-            return attachment(a, terms, entry.matches.filter(function (m) { return m.path === a.path && WHERE_LABELS[m.where]; }));
+            return attachment(a, terms, (entry.matches || []).filter(function (m) { return m.path === a.path && WHERE_LABELS[m.where]; }));
         })));
         return out;
     }

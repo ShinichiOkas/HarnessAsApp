@@ -85,6 +85,15 @@ async def test_a_screenshot_is_read_by_the_ai_sent_and_found_and_never_comes_twi
         item = (await pending(2))[1]
         assert item["summary"] == "プロキシの例外リスト"
 
+        # 2 枚目。前の 1 枚に答えた後の、待ち受けていない間に撮っても、次の待ち受けで受け取れる
+        shoot(shots / "図 2.png")
+        path = await until(lambda: _converting(gui))
+        asked = (await ai("listen", timeout=20))["requests"][0]["text"]
+        assert f'path="{path}"' in asked and path.endswith("図 2.png")
+        assert (await ai("attachments", action="get", path=path))["image"] == (shots / "図 2.png").read_bytes()
+        assert (await ai("attachments", action="write_text", path=path, text="社内の例外の一覧"))["ok"]
+        assert [i["summary"] for i in await pending(3)][1:] == ["プロキシの例外リスト", "社内の例外の一覧"]
+
         sent = await gui("add", text="")
         assert sent["ok"] and (await gui("attachments"))["items"] == []
         heard = await ai("listen", timeout=5)
@@ -110,6 +119,10 @@ async def test_a_screenshot_is_read_by_the_ai_sent_and_found_and_never_comes_twi
 
 async def _listening(gui) -> bool:
     return (await gui("read"))["agent"]["listening"]
+
+
+async def _converting(gui) -> str:
+    return next((i["path"] for i in (await gui("attachments"))["items"] if i["converting"]), "")
 
 
 async def _names(gui, expected: list[str]) -> bool:
