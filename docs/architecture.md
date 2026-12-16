@@ -46,7 +46,7 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 
 ### プロセスとデータの流れ
 
-1. **起動**: MCP ホストが `python -P -m comp_<name>_app --workspace .` を起こす。この時点で窓は開かない。
+1. **起動**: MCP ホストが `python -P -m comp_<name>_app --workspace .`（作業の文脈に属さないアプリは `--scratchpad`。下の「データの置き場」）を起こす。この時点で窓は開かない。
 2. **オーナーを決める**: 住み家ごとの `owner.lock` を取れたプロセスが本体になり、接続先を `instance.json` に書く。取れなかったプロセスは窓も盤も持たず、ツール呼び出しを本体へ中継する。人が先に GUI を開いていても、AI は同じ盤につながる。
 3. **最初に使う**: 人が窓を開くか、AI が盤や固有ツールを使うと、その時に 1 度だけ最初の文書を作る（住み家に文書が 1 つも無いときだけ）。起動しただけ、AI が一覧を見ただけでは作らない。AI が名前を付けて文書を作ったときは、その文書だけができる。
 4. **窓を開く**: AI が文書を開くか `open_ui` を呼ぶと、本体が窓を子プロセスとして開く。窓の × は隠すだけで、MCP の接続は切れない。
@@ -119,6 +119,11 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | `app.run_dir` | `owner.lock`・`instance.json`・窓の位置 |
 
 既定は `~/.comp-apps/<アプリ id>/` の `data`・`logs`・`run`。`COMP_APP_HOME` は `~/.comp-apps` を、`COMP_APP_DATA_DIR` は `data` そのものを差し替える（このときログと実行情報はその中の `_logs`・`_run`）。`COMP_APP_WORKSPACE` と `COMP_APP_UI` は `--workspace` と `--ui` の既定値になる。これらの変数を読むのは SDK だけである。
+
+住み家は、文書が作業の文脈に属するかで決める。
+
+- **作業の中で使う文書は作業フォルダー**（`--workspace .`）: graph・note・sheet・slide・write。成果物はその作業のファイルと一緒にある。
+- **作業と関係なくためる物は個人フォルダー**（`--scratchpad`）: pad。どの作業フォルダーから開いても同じメモ箱になる。添付や設定も `app.data_dir` に置く。
 
 ## 2. 検査で守るルール
 
@@ -218,7 +223,7 @@ comp-<name>/
   - 盤: `app.whiteboard(**markdown_board.whiteboard_kwargs(format=..., scratchpad=...), first_doc=...)`
   - 書き出しと取り込み・専門知識: `markdown_app.MarkdownFiles` と `markdown_app.expertise_kwargs`
   - 画面: `comp_app.json` の `ui.kit` に `md-editor`、頁で `CompMdEditor.create`
-- [ ] `.mcp.json` と README の構成図に足す
+- [ ] 文書が作業の文脈に属するかで `--workspace .` か `--scratchpad` を選び（§1「データの置き場」）、`.mcp.json` と README の構成図に足す
 - [ ] `tests/` に、stdio で起動して AI と GUI の両方から盤を変える E2E テストを足す
 - [ ] `install.bat` を流す。最後の手順 [8/8] だけが失敗したら、環境はできていて、残りは違反の修正である
 - [ ] `scripts\check_architecture.py --only comp-<name>` を違反 0 にする。検査側への登録は要らない（`comp-*` は自動で見つかる）
