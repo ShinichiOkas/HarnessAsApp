@@ -2,7 +2,7 @@
 
 メモ: `{"id", "at"（時差つき ISO 8601）, "category"（未分類は inbox）, "text", "attachments": [...]}`
 本文とカテゴリは衝突判定のキーを分ける。人が本文を直している間に AI がカテゴリを付けても、両方が残る。
-添付は場所だけを持つ（`attachments.py`）。人が画面から足し、AI は触らない。
+添付は場所だけを持つ（`attachments.py`）。付くのはメモを足す時だけで、後からは変えない。
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ OPS_DOC = """\
   仕分け。既にあるメモの `category` や `text` を変える。書いた欄だけが変わる。
 - `{"action": "delete_entry", "id": "<メモの id>"}`
   メモを消す。ユーザーに頼まれたときだけ使う。
-添付（`attachments`）は人が画面から足す。メモに付いた物はそのまま残るので、仕分けでは触らない。"""
+添付（`attachments`）は人が画面から足す。メモに付いた物はそのまま残り、後からは変えられない。"""
 
 
 class _Refused(Exception):
@@ -125,15 +125,15 @@ def _add(doc: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
 
 def _update(doc: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
     entry = _existing(doc, op)
-    done: dict[str, Any] = {}
     if "attachments" in op:
-        done["attachments"] = _attachments(op["attachments"])
+        raise _Refused("メモの attachments は後から変えられません")
+    done: dict[str, Any] = {}
     if "text" in op:
-        done["text"] = _text(op["text"], has_attachments=bool(done.get("attachments", entry["attachments"])))
+        done["text"] = _text(op["text"], has_attachments=bool(entry["attachments"]))
     if "category" in op:
         done["category"] = _category(op["category"])
     if not done:
-        raise _Refused("変える欄（text・category・attachments）がありません")
+        raise _Refused("変える欄（text か category）がありません")
     entry.update(done)
     return {"action": "update_entry", "id": entry["id"], **done}
 
@@ -243,5 +243,5 @@ def describe(ops: list[dict[str, Any]]) -> str:
         elif "category" in op:
             parts.append(f"メモ {op['id']} を{category_label(op['category'])}へ" + ("（本文も変更）" if "text" in op else ""))
         else:
-            parts.append(f"メモ {op['id']} の{'本文' if 'text' in op else '添付'}を変更")
+            parts.append(f"メモ {op['id']} の本文を変更")
     return "、".join(parts[:5]) + (f" ほか {len(parts) - 5} 件" if len(parts) > 5 else "")

@@ -144,7 +144,7 @@
             out.title = 'クリックで原本を開く: ' + att.filename;
             out.addEventListener('click', function () { open(att.path); });
             if (att.is_image) {
-                thumb.load = function () { Pad.thumb(att).then(function (img) { if (img) thumb.replaceChildren(img); }); };
+                thumb.load = function () { Pad.thumb(thumb, att); };
                 watcher.observe(thumb);
             }
         }

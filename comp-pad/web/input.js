@@ -84,7 +84,7 @@
 
     function row(att) {
         var thumb = el('div', { class: 'att-thumb' }, [el('span', { class: 'file-icon', text: '📄' })]);
-        if (att.is_image) Pad.thumb(att).then(function (img) { if (img) thumb.replaceChildren(img); });
+        if (att.is_image) Pad.thumb(thumb, att);
         var remove = el('button', { type: 'button', class: 'att-remove', title: 'この添付を送信対象から外す' }, ['×']);
         remove.addEventListener('click', function (e) {
             e.stopPropagation();   // 行を押した時（開く）と分ける
@@ -151,6 +151,14 @@
         return stem + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + index + '.' + ext;
     }
 
+    // files が空で items だけが埋まる環境がある
+    function pasted(clip) {
+        if (!clip) return [];
+        if (clip.files.length) return [].slice.call(clip.files);
+        return [].slice.call(clip.items).filter(function (i) { return i.kind === 'file'; })
+            .map(function (i) { return i.getAsFile(); }).filter(Boolean);
+    }
+
     function read(file, name) {
         return new Promise(function (resolve, reject) {
             var reader = new FileReader();
@@ -195,7 +203,7 @@
             });
         });
         document.addEventListener('paste', function (e) {
-            var files = e.clipboardData ? [].slice.call(e.clipboardData.files) : [];
+            var files = pasted(e.clipboardData);
             if (!files.length || e.target.closest('.ms-right')) return;   // 文字だけなら普通の貼り付け
             e.preventDefault();
             Pad.show('input');   // 添付は入力タブにしか見えない

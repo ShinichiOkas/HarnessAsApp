@@ -16,7 +16,7 @@
     var el = CompDom.el;
     var pad = global.Pad = {};
     var tabs, views, ask;
-    var thumbs = {};   // 添付の場所 → 縮小画像の data URI（取れなければ空）
+    var thumbs = {};   // 添付の場所 → 縮小画像の data URI
 
     // 返りが {ok:false} なら理由つきの Error にして、呼び手は失敗の 1 経路だけ見ればよいようにする
     pad.tool = function (name, args) {
@@ -26,17 +26,14 @@
         });
     };
 
-    // 添付の縮小画像の <img>。取れなければ null（呼び手はアイコンのままにする）
-    pad.thumb = function (att) {
-        var ready = att.path in thumbs ? Promise.resolve(thumbs[att.path])
-            : pad.tool('attachments', { action: 'get', path: att.path, thumb: true }).then(function (r) { return r.data_uri; }, function (err) {
-                console.info('[comp-pad] 縮小画像なし: ' + att.filename + ': ' + err.message);
-                return '';
-            });
-        return ready.then(function (uri) {
+    // 見えている箱（アイコンが入っている）を縮小画像に替える。取れなければアイコンのまま、理由を title に出す
+    pad.thumb = function (box, att) {
+        var ready = thumbs[att.path] ? Promise.resolve(thumbs[att.path])
+            : pad.tool('attachments', { action: 'get', path: att.path, thumb: true }).then(function (r) { return r.data_uri; });
+        ready.then(function (uri) {
             thumbs[att.path] = uri;
-            return uri ? el('img', { src: uri, alt: att.filename }) : null;
-        });
+            box.replaceChildren(el('img', { src: uri, alt: att.filename }));
+        }).catch(function (err) { box.title = 'サムネを取れませんでした: ' + err.message; });
     };
 
     pad.show = function (name) {

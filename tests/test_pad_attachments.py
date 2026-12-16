@@ -17,6 +17,8 @@ from comp_pad_app import intake
 from comp_pad_app import search as S
 from comp_pad_app.attachments import BYTES_MAX, AttachmentError, Attachments, decode, safe_filename, summarize
 from comp_pad_app.pending import Pending
+from comp_pad_app.reading import READ
+from comp_pad_app.reading.result import Reading
 from test_pad_e2e import running_pad
 
 
@@ -112,11 +114,11 @@ async def test_converting_ends_whether_or_not_the_text_could_be_read(tmp_path, m
             while any(i.converting for i in box.pending.items()):
                 await asyncio.sleep(0.01)
 
-    async def slow(_path):
+    async def slow(_path, *, ask_ai):
         await reading.wait()
-        return "# 見積\n\n合計は 100 円"
+        return Reading(READ, "# 見積\n\n合計は 100 円")
 
-    monkeypatch.setattr(intake, "read_text", slow)
+    monkeypatch.setattr(intake.reading, "read_file", slow)
     await box.take_file(source, "添付")
     [item] = box.pending_view()
     assert item["converting"] and item["summary"] == ""  # 読み取りを待たずに一覧へ出る
@@ -125,10 +127,10 @@ async def test_converting_ends_whether_or_not_the_text_could_be_read(tmp_path, m
     [item] = box.pending_view()
     assert not item["converting"] and item["summary"] == "合計は 100 円" and Path(item["converted_file"]).name == "見積.txt.md"
 
-    async def broken(_path):
+    async def broken(_path, *, ask_ai):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(intake, "read_text", broken)
+    monkeypatch.setattr(intake.reading, "read_file", broken)
     await box.take_file(source, "添付")
     await read_all()
     last = box.pending_view()[-1]
@@ -211,4 +213,6 @@ def test_a_note_can_hold_only_attachments():
     att = {"label": "添付", "filename": "a.txt", "path": "attachments/d/a.txt"}
     doc, applied, failures = B.apply(B.empty(), [{"action": "add_entry", "text": "", "attachments": [att]}])
     assert not failures and doc["entries"][0]["attachments"] == [att] and "a.txt" in B.describe(applied)
+    _, _, [refused] = B.apply(doc, [{"action": "update_entry", "id": applied[0]["id"], "attachments": []}])
+    assert "後から" in refused.reason
     assert json.loads(json.dumps(doc)) == B.load(json.dumps(doc).encode())

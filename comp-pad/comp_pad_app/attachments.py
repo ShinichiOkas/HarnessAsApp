@@ -154,10 +154,14 @@ class Attachments:
         target = self.resolve(path)
         if thumb:
             mime, raw = _shrink(target, max(_EDGE_MIN, min(max_edge, _EDGE_MAX)))
+        elif target.stat().st_size > BYTES_MAX:
+            raise AttachmentError("too_large", f"{BYTES_MAX // 1024 // 1024}MiB を超えています（画像なら thumb=true）")
         else:
-            if target.stat().st_size > BYTES_MAX:
-                raise AttachmentError("too_large", f"{BYTES_MAX // 1024 // 1024}MiB を超えています（画像なら thumb=true）")
-            mime, raw = mimetypes.guess_type(target.name)[0] or "application/octet-stream", target.read_bytes()
+            mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            try:
+                raw = target.read_bytes()
+            except OSError as exc:
+                raise AttachmentError("read_failed", f"読めません: {target.name}（{exc}）") from exc
         return {"ok": True, "mime": mime, "data_uri": f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"}
 
 
