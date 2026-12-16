@@ -88,8 +88,33 @@
         </div>
     </main>
     </template>
+    <template id="pad-settings">
+        <form class="pad-settings">
+            <h3>📷 スクリーンショット</h3>
+            <label class="set-check"><input type="checkbox" data-ui="watch"> 撮ったスクリーンショットを自動で取り込む</label>
+            <p class="set-state" data-ui="state"></p>
+            <label class="set-row"><span>見張るフォルダー（1 行に 1 つ。空なら OS の保存先を自動で見つけます）</span>
+                <textarea data-ui="dirs" rows="2" spellcheck="false"></textarea></label>
+            <button type="button" class="ms-btn sm" data-ui="pickDir">フォルダーを選ぶ…</button>
+            <h3>🔤 画像の文字の読み取り</h3>
+            <label class="set-row"><span>読み取り方法</span>
+                <select data-ui="engine">
+                    <option value="vision">接続中の AI（いない時は Windows の OCR）</option>
+                    <option value="windows">Windows の OCR</option>
+                    <option value="ndl">NDLOCR-Lite（だめな時は Windows の OCR）</option>
+                </select></label>
+            <div data-ui="ndlRow" hidden>
+                <label class="set-row"><span>NDLOCR-Lite の置き場所（ocr.py のあるフォルダー）</span>
+                    <input type="text" data-ui="ndl" spellcheck="false"></label>
+                <button type="button" class="ms-btn sm" data-ui="pickNdl">フォルダーを選ぶ…</button>
+                <p class="set-state" data-ui="ndlState"></p>
+            </div>
+            <div class="set-foot"><button type="submit" class="ms-btn primary">保存</button><span data-ui="note" class="set-note" role="status"></span></div>
+        </form>
+    </template>
     <script src="app.js"></script>
     <script src="input.js"></script>
     <script src="browse.js"></script>
+    <script src="settings.js"></script>
 </body>
 </html>

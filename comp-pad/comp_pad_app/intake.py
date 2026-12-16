@@ -1,4 +1,4 @@
-"""届いた物をメモにするまで: 添付の取り込み、文字の読み取り、送信、送られなかった添付の後始末。"""
+"""届いた物をメモにするまで: 添付とスクリーンショットの取り込み、送信、送られなかった添付の後始末。"""
 
 from __future__ import annotations
 
@@ -14,25 +14,22 @@ from typing import Any
 from comp_sdk import App, no_doc_message
 
 from . import board as B
-from . import reading
 from .attachments import LABEL, AttachmentError, Attachments, decode, safe_filename
 from .pending import Item, Pending
+from .reading.ndl_ocr import is_available, reset_engine
+from .screenshots import Watcher, default_folders
+from .settings import BadSetting, Settings
+from .texts import Texts
 
 logger = logging.getLogger(__name__)
 
 FIRST_DOC_NAME = "メモ箱"
+SCREENSHOT = "スクリーンショット"
 FILES_MAX = 20
 _EXPIRY_INTERVAL = 30.0
 _STABLE_TIMEOUT, _STABLE_POLL = 10.0, 0.2
-
-
-async def read_text(path: Path) -> str | None:
-    """添付の中身を文字にする唯一の口。読めなければ None。
-
-    画像を接続中の AI に読ませる道（`reading.ASK_AI`）と、読み取り方法の設定はまだつないでいない。
-    """
-    got = await reading.read_file(path, ask_ai=False)
-    return got.text if got.status == reading.READ else None
+#: 仕分けの知らせに書く添付の数
+_HINTS_MAX = 5
 
 
 async def wait_until_stable(path: Path) -> bool:
@@ -59,6 +56,9 @@ class Intake:
         self._app = app
         self.files = Attachments(lambda: app.data_dir)
         self.pending = Pending(lambda: app.data_dir)
+        self.settings = Settings(lambda: app.data_dir, app.environ)
+        self.texts = Texts(app, self.files, self.settings)
+        self._watcher = Watcher(lambda: app.data_dir, lambda path: self.take_file(path, SCREENSHOT))
         self._tasks: set[asyncio.Task[Any]] = set()
         app.on_start(self._start)
         app.on_stop(self._stop)
@@ -83,12 +83,13 @@ class Intake:
                 rejected.append({"name": name, "code": "write_failed", "message": str(exc)})
         return {"ok": True, "count": count, "rejected": rejected}
 
-    async def take_file(self, source: Path, label: str) -> None:
-        """ほかのアプリが書いているかもしれないファイルを、書き終わるのを待って取り込む。"""
-        if await wait_until_stable(source):
-            await self._take(source.name, source, label)
-        else:
+    async def take_file(self, source: Path, label: str) -> bool:
+        """ほかのアプリが書いているかもしれないファイルを、書き終わるのを待って取り込む。取り込めたかを返す。"""
+        if not await wait_until_stable(source):
             logger.warning("Skipped %s: it vanished or is still being written", source)
+            return False
+        await self._take(source.name, source, label)
+        return True
 
     async def _take(self, name: str, content: bytes | Path, label: str) -> None:
         when = datetime.now().astimezone()
@@ -98,10 +99,7 @@ class Intake:
 
     async def _convert(self, path: str) -> None:
         try:
-            original = self.files.resolve(path)
-            text = await read_text(original)
-            if text:
-                await asyncio.to_thread(reading.save_beside, original, text)
+            await self.texts.read(path)
         except Exception:
             logger.exception("Could not read the text of %s", path)
         finally:
@@ -110,6 +108,40 @@ class Intake:
     def pending_view(self) -> list[dict[str, Any]]:
         return [{**self.files.view(i.attachment()), "converting": i.converting, "detected_at": i.detected_at, "expires_at": i.expires_at}
                 for i in self.pending.items()]
+
+    # ------------------------------------------------------------ スクリーンショットの見張りと設定
+    async def opened(self) -> dict[str, Any]:
+        """人が窓を開いた。ここから見張る。ホストが起動しただけ・AI が使っただけでは、人の画面を写した物を取り込まない。"""
+        if self.settings.watching() and not self._watcher.running:
+            self._watcher.start(await self._folders())
+        return await self.settings_view()
+
+    async def _folders(self) -> list[Path]:
+        chosen = self.settings.watch_dirs()
+        if not chosen and self._app.ui_mode != "headless":  # 画面の無い起動では、本物の保存先に触れない
+            chosen = await asyncio.to_thread(default_folders)
+        return list(dict.fromkeys([await asyncio.to_thread(p.resolve) for p in chosen]))
+
+    async def settings_view(self) -> dict[str, Any]:
+        view = self.settings.view()
+        folders = [{"path": str(p), "exists": await asyncio.to_thread(p.is_dir)} for p in await self._folders()]
+        return {"ok": True, **view, "watching": self._watcher.running, "folders": folders,
+                "ndlocr_ready": await asyncio.to_thread(is_available, view["ndlocr_dir"])}
+
+    async def change_settings(self, values: dict[str, Any]) -> dict[str, Any]:
+        before = self.settings.view()
+        try:
+            self.settings.change(values)
+        except BadSetting as exc:
+            return {"ok": False, "code": "bad_setting", "message": str(exc)}
+        after = self.settings.view()
+        if after["ndlocr_dir"] != before["ndlocr_dir"]:
+            reset_engine()
+        if not after["watch"]:
+            self._watcher.stop()
+        elif not self._watcher.running or after["watch_dir"] != before["watch_dir"]:
+            self._watcher.start(await self._folders(), start_over=True)
+        return await self.settings_view()
 
     # ------------------------------------------------------------ メモにする
     async def send(self, text: str) -> dict[str, Any]:
@@ -136,11 +168,19 @@ class Intake:
         finally:
             self.pending.release(items)  # 確定した分には何もしない
         entry = done.applied[0]
-        asked = await self._app.notify_agent(f"新しいメモ {entry['id']} の仕分け待ち: {B.title(entry, 60)}")
+        hints = "".join(f"\n一緒に届いた添付: {self._hint(i)}" for i in items[:_HINTS_MAX])
+        asked = await self._app.notify_agent(f"新しいメモ {entry['id']} の仕分け待ち: {B.title(entry, 60)}{hints}")
         return {"ok": True, "id": entry["id"], "category": entry["category"], "revision": done.revision,
                 "path": snap.path or snap.name, "listening": asked["listening"]}
 
+    def _hint(self, item: Item) -> str:
+        summary = self.files.view(item.attachment())["summary"]
+        return f"{item.label}: {item.filename}（{item.detected_at[11:19]}）" + (f" — {summary}" if summary else "")
+
     # ------------------------------------------------------------ 裏の仕事
+    def reread(self, paths: list[str], engine: str) -> None:
+        self._spawn(self.texts.reread(paths, engine), f"reread {len(paths)} images")
+
     def _spawn(self, work: Coroutine[Any, Any, None], what: str) -> None:
         async def run() -> None:
             try:
@@ -180,6 +220,7 @@ class Intake:
 
     async def _stop(self) -> None:
         """残っている添付を未分類のメモにして終わる。書けない分は次の起動で戻る。"""
+        await self._watcher.finish()
         for task in self._tasks:
             task.cancel()
         with contextlib.suppress(asyncio.CancelledError):

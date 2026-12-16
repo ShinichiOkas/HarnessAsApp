@@ -619,6 +619,26 @@
   font-size: 12px;
   color: var(--muted);
 }
+.ms-shell .pad-settings { font-size: 12px; line-height: 1.6; }
+.ms-shell .pad-settings h3 { margin: 12px 0 6px; font-size: 13px; }
+.ms-shell .pad-settings h3:first-child { margin-top: 0; }
+.ms-shell .set-check { display: flex; gap: 6px; align-items: center; }
+.ms-shell .set-row { display: block; margin: 6px 0; }
+.ms-shell .set-row > span { display: block; color: var(--muted); }
+.ms-shell .set-row :is(textarea, input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font: 12px/1.6 var(--font-body);
+  resize: vertical;
+}
+.ms-shell .set-state { margin: 2px 0; color: var(--muted); word-break: break-all; }
+.ms-shell .set-foot { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.ms-shell .set-note.error { color: var(--err-strong); }
 .ms-shell .pad-later { font-size: 12px; line-height: 1.7; }
 .ms-shell .pad-later strong { display: block; color: var(--ink); }
 

@@ -5,6 +5,7 @@
 
     var PAGE_SIZE = 50;
     var DEBOUNCE_MS = 300;
+    var WHERE_LABELS = { ocr: '画像の文字', file_text: '添付の中身' };
     var KIND_ICONS = { image: '🖼', file: '📄', text: '📝' };
     var FILTERS = ['q', 'category', 'month', 'kind'];
 
@@ -109,7 +110,9 @@
             ]),
         ]);
         if (entry.text) out.appendChild(body(entry, terms));
-        if (entry.attachments.length) out.appendChild(el('div', { class: 'entry-atts' }, entry.attachments.map(function (a) { return attachment(a, terms); })));
+        if (entry.attachments.length) out.appendChild(el('div', { class: 'entry-atts' }, entry.attachments.map(function (a) {
+            return attachment(a, terms, entry.matches.filter(function (m) { return m.path === a.path && WHERE_LABELS[m.where]; }));
+        })));
         return out;
     }
 
@@ -123,21 +126,24 @@
         return a;
     }
 
-    function attachment(att, terms) {
+    // 読み取った文字に当たったら、要約の代わりに当たった所を出す。本文と名前に当たった物は、その場の強調で分かる
+    function attachment(att, terms, hits) {
         var thumb = el('div', { class: 'att-thumb' }, [el('span', { class: 'file-icon', text: att.is_image ? '🖼' : '📄' })]);
         var name = el('div', { class: 'att-name', title: att.filename, text: att.filename });
-        var summary = att.summary ? el('div', { class: 'att-summary', text: att.summary }) : null;
+        var found = hits.map(function (m) {
+            return el('div', { class: 'att-hit' }, [el('span', { class: 'hit-where', text: WHERE_LABELS[m.where] }), el('span', { text: m.snippet })]);
+        });
+        if (!found.length && att.summary) found = [el('div', { class: 'att-summary', text: att.summary })];
         mark(name, terms);
-        if (summary) mark(summary, terms);
+        found.forEach(function (f) { mark(f.lastElementChild || f, terms); });
         var out = el('div', { class: 'res-att' + (att.exists ? ' clickable' : '') }, [
             thumb,
-            el('div', { class: 'att-meta' }, [
-                name, summary,
+            el('div', { class: 'att-meta' }, [name].concat(found, [
                 el('div', { class: 'att-links' }, [
                     att.exists ? link('原本を開く', att.path) : el('span', { class: 'missing', text: '原本が見つかりません' }),
                     att.converted_file ? link('テキストを開く', att.path + '.md') : null,
                 ]),
-            ]),
+            ])),
         ]);
         if (att.exists) {
             out.title = 'クリックで原本を開く: ' + att.filename;

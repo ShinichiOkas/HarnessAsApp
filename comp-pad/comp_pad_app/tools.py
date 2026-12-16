@@ -6,12 +6,14 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from comp_sdk import App, no_doc_message
+from comp_sdk import App, ToolImage, no_doc_message
 
 from . import board as B
 from . import search as S
 from .attachments import THUMB_EDGE, AttachmentError, open_in_os
 from .intake import Intake
+from .reading import AI_PROMPT, is_image
+from .texts import LOCAL_ENGINES
 
 
 def register_tools(app: App, intake: Intake) -> None:
@@ -24,10 +26,12 @@ def register_tools(app: App, intake: Intake) -> None:
     async def comp_pad_entries(
         q: str = "", category: str = "", kind: str = "", month: str = "", limit: int = S.LIMIT_DEFAULT, offset: int = 0,
     ) -> dict[str, Any]:
-        """メモを新しい順に探す。q は空白区切りですべてを含む物（200 字まで。本文と添付の名前を見る）、
+        """メモを新しい順に探す。q は空白区切りですべてを含む物（200 字まで。本文・添付の名前・
+        画像から読み取った文字・文書の中身を見る）、
         category はカテゴリ名（未分類は inbox）、kind は image・file（それぞれ画像・ほかの添付を含む物）・text（添付の無い物）、
         month は YYYY-MM。limit は 200 まで、続きは offset で読む。カテゴリと月ごとの件数も返す。
-        attachments の file は原本の、converted_file は読み取った文字の場所（まだ無ければ空）。添付の中身と意味での検索は未実装。"""
+        attachments の file は原本の、converted_file は読み取った文字の場所（まだ無ければ空）。matches は当たった所と前後の抜粋で、
+        where は text（本文）・name（添付の名前）・ocr（画像の文字）・file_text（文書の中身）。意味での検索は未実装。"""
         snap = app.board.snapshot()
         if snap is None:
             return no_doc()
@@ -36,19 +40,56 @@ def register_tools(app: App, intake: Intake) -> None:
 
     @app.tool
     async def comp_pad_attachments(
-        action: str = "pending", path: str = "", thumb: bool = False, max_edge: int = THUMB_EDGE,
-    ) -> dict[str, Any]:
-        """添付を見る。action は pending（まだメモに添えていない添付の一覧）か get（path の 1 件を data URI で返す。
-        path は comp_pad_entries の attachments にある物）。thumb=true なら画像を長辺 max_edge（16〜1024）に縮め、
-        そうでなければ 8MiB までの原寸。ファイルを直接読めるなら、get より file の場所を読む方が速い。"""
-        if action == "pending":
-            return {"ok": True, "items": await asyncio.to_thread(intake.pending_view)}
-        if action != "get":
-            return {"ok": False, "code": "bad_action", "message": "action は pending か get です。"}
+        caller: str, action: str = "pending", path: str = "", thumb: bool = False, max_edge: int = THUMB_EDGE,
+        text: str = "", date: str = "", everything: bool = False, engine: str = "windows",
+    ) -> dict[str, Any] | ToolImage:
+        """添付を見る・画像の文字を読む。path は comp_pad_entries の attachments か、下の一覧にある物。action は次のどれか。
+        pending: まだメモに添えていない添付の一覧。
+        get: path の 1 件を受け取る。画像は見える形で届く（thumb=true なら長辺 max_edge〔16〜1024〕に縮める）。ほかは 8MiB までの data URI。
+        write_text: 画像 path からあなたが読んだ文字 text を残す。検索と要約に使われる。waiting は、まだ読むのを待っている画像。
+        unread: 文字の無い画像の一覧。date（YYYY-MM-DD）で絞り、everything=true なら読めている物も含む。
+        reread: アプリの中の OCR（engine は windows か ndl）で読み直し、前の文字を置き換える。path の 1 件か、unread と同じ絞り方の全部。"""
         try:
-            return await asyncio.to_thread(files.data_uri, path, thumb=thumb, max_edge=max_edge)
+            match action:
+                case "pending":
+                    return {"ok": True, "items": await asyncio.to_thread(intake.pending_view)}
+                case "get":
+                    return await get(path, thumb=thumb, max_edge=max_edge, for_ai=caller == "agent")
+                case "write_text":
+                    return await intake.texts.write(path, text)
+                case "unread":
+                    return await asyncio.to_thread(intake.texts.unread_view, date=date, everything=everything)
+                case "reread" if engine in LOCAL_ENGINES:
+                    paths = [path] if path else await asyncio.to_thread(intake.texts.unread, date=date, everything=everything)
+                    if path:
+                        files.resolve(path)
+                    if paths:
+                        intake.reread(paths, engine)
+                    return {"ok": True, "started": len(paths), "message": "裏で読み直し、終わったら会話に出します" if paths else "読み直す画像がありません"}
+                case "reread":
+                    return {"ok": False, "code": "bad_engine", "message": "engine は windows か ndl です。自分で読むなら get と write_text を使います。"}
         except AttachmentError as exc:
             return exc.to_json()
+        return {"ok": False, "code": "bad_action", "message": "action は pending・get・write_text・unread・reread のどれかです。"}
+
+    async def get(path: str, *, thumb: bool, max_edge: int, for_ai: bool) -> dict[str, Any] | ToolImage:
+        mime, raw = await asyncio.to_thread(files.content, path, thumb=thumb, max_edge=max_edge, for_ai=for_ai)
+        image = ToolImage(raw, mime, {"ok": True})
+        if not is_image(Path(path)):
+            return image.to_json()
+        if for_ai and not thumb and not files.text(path):
+            return ToolImage(raw, mime, {"ok": True, "unread": AI_PROMPT + '読んだ文字は action="write_text" で返してください。'})
+        return image
+
+    @app.human_tool
+    async def comp_pad_opened() -> dict[str, Any]:
+        """窓が開いた。設定が有効なら、スクリーンショットの見張りを始める。返りは設定と見張りの様子。"""
+        return await intake.opened()
+
+    @app.human_tool
+    async def comp_pad_settings(values: dict[str, Any]) -> dict[str, Any]:
+        """設定（watch・watch_dir・ocr_engine・ndlocr_dir）のうち、渡した物を変える。すぐに効く。"""
+        return await intake.change_settings(values)
 
     @app.human_tool
     async def comp_pad_add(text: str) -> dict[str, Any]:

@@ -1,17 +1,13 @@
 /* comp-pad の頁の組み立て: 殻（CompScribe）を載せ、「入力」と「探す」の 2 つのタブを切り替える。
- * 入力の中身は input.js、探すの中身は browse.js（どちらも Pad に足す）。会話・履歴・資料などの共通の仕組みは ☰ の中にある。 */
+ * 入力の中身は input.js、探すの中身は browse.js、設定は settings.js（どれも Pad に足す）。会話・履歴・資料などの共通の仕組みは ☰ の中にある。 */
 (function (global) {
     'use strict';
 
     var INBOX = 'inbox';
     var NOT_YET = [
-        ['スクリーンショット', '撮ると自動で取り込む'],
-        ['画像の文字', '接続中の AI に読ませる・読み取り方法を選ぶ'],
-        ['添付の中身から探す', '読み取った文字でも当たり、当たった所を見せる'],
         ['意味で探す', '言葉が違っても近い内容のメモを見つける'],
         ['まとめ', '1 日のまとめ・期間やトピックの要約・やることの抜き出し'],
         ['ファイルとの行き来', '月とカテゴリごとの Markdown への書き出し・以前のメモの取り込み'],
-        ['設定', '見張るフォルダー・文字の読み取り方法'],
     ];
     var el = CompDom.el;
     var pad = global.Pad = {};
@@ -93,9 +89,10 @@
             titlebar: mountTabs,
             chatTools: mountAsk,
             chatCopy: true,
-            tabs: [{ id: 'later', label: '🚧 未実装', mount: mountNotYet }],
+            tabs: [{ id: 'settings', label: '⚙ 設定', mount: pad.settings.mount }, { id: 'later', label: '🚧 未実装', mount: mountNotYet }],
             render: render,
         });
+        pad.settings.opened();
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

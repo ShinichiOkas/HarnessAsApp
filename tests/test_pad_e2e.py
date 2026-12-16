@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -20,23 +21,27 @@ from comp_pad_app import search as S
 from comp_pad_app.attachments import Attachments
 
 
+HUMAN_ONLY = {f"comp_pad_{n}" for n in ("add", "attach", "detach", "open", "ask_sort", "opened", "settings")}
+
+
 @asynccontextmanager
-async def running_pad(home: Path):
-    """(AI の口, 人の GUI の口)。どちらもツール名と引数を渡すと結果の dict を返す。"""
+async def running_pad(home: Path, **env: str):
+    """(AI の口, 人の GUI の口)。どちらもツール名と引数を渡すと結果の dict を返す。AI に届いた画像は `image` に入る。"""
     for old in home.rglob("instance.json"):  # 前の起動の接続先を掴まない
         old.unlink()
     params = StdioServerParameters(
         command=sys.executable,
         args=["-P", "-m", "comp_pad_app", "--scratchpad", "--ui", "headless"],
-        env={**os.environ, "COMP_APP_HOME": str(home)},
+        env={**os.environ, "COMP_APP_HOME": str(home), **env},
     )
     async with stdio_client(params) as streams, ClientSession(*streams) as session, httpx.AsyncClient(timeout=30) as http:
         await session.initialize()
         tools = {t.name for t in (await session.list_tools()).tools}
-        assert len(tools) == 8 and not tools & {"comp_pad_add", "comp_pad_attach", "comp_pad_detach", "comp_pad_open", "comp_pad_ask_sort"}  # 人だけの操作は AI に見せない
+        assert len(tools) == 8 and not tools & HUMAN_ONLY  # 人だけの操作は AI に見せない
 
         async def ai(name: str, /, **args):
-            return json.loads((await session.call_tool(f"comp_pad_{name}", args)).content[0].text)
+            text, *images = (await session.call_tool(f"comp_pad_{name}", args)).content
+            return {**json.loads(text.text), **({"image": base64.b64decode(images[0].data)} if images else {})}
 
         url = json.loads(next(home.rglob("instance.json")).read_text(encoding="utf-8"))["gui_url"].rstrip("/")
         token = re.search(r'comp-csrf-token"\s+content="([^"]+)"', (await http.get(url + "/")).text)[1]

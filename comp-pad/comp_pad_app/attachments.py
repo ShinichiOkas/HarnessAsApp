@@ -1,6 +1,6 @@
 """添付の実体（アプリのデータ領域の `attachments/`）を扱う。盤にはファイルの場所だけを残す。
 
-盤の添付: `{"label", "filename", "path"}`。`path` はデータ領域からの相対。
+盤の添付: `{"label", "filename", "path"}`。`path` はデータ領域からの相対で、区切りは `/`。
 読み取った文字は原本の隣の `<名前>.md` にあり、盤には写さない（読み取りが後から終わっても、一覧と検索に出る）。
 """
 
@@ -25,10 +25,15 @@ from .reading import is_image
 FOLDER = "attachments"
 LABEL = "添付"
 BYTES_MAX = 8 * 1024 * 1024
+#: AI が受け取れる画像。これより大きい物とほかの形式は、文字が読める大きさの JPEG か PNG にして渡す
+_AI_MIMES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+_AI_BYTES_MAX = 3_700_000
+_AI_EDGE = 2000
+#: 画像から読んだ文字の先頭に付く見出し。文字には数えない
+OCR_HEADING = "## OCR 抽出テキスト"
 THUMB_EDGE = 160
 _EDGE_MIN, _EDGE_MAX = 16, 1024
 _SUMMARY_MAX = 60
-_SUMMARY_READ = 16_000
 _OPEN_TIMEOUT = 10
 _BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -91,6 +96,7 @@ class Attachments:
 
     def __init__(self, data_dir: Callable[[], Path]) -> None:
         self._data_dir = data_dir
+        self._texts: dict[str, tuple[Path, int, int, str]] = {}
 
     def keep(self, name: str, content: bytes | Path, when: datetime) -> str:
         """日付のフォルダーへ残し（`content` がファイルの場所なら写し）、盤に書く `path` を返す。同じ名前があれば連番を付ける。"""
@@ -123,6 +129,10 @@ class Attachments:
             raise AttachmentError("not_found", f"ファイルがありません: {path}")
         return target
 
+    def relative(self, file: Path) -> str:
+        """`resolve` の逆。"""
+        return file.relative_to(self._data_dir().resolve()).as_posix()
+
     def converted(self, path: str) -> Path | None:
         """読み取った文字のファイル。まだ無い・読み取れなかった時は None。"""
         try:
@@ -130,39 +140,58 @@ class Attachments:
         except AttachmentError:
             return None
 
+    def text(self, path: str) -> str:
+        """読み取った文字。まだ無ければ空。ファイルが変わるまで読み直さない（検索のたびに全部の添付を見るため）。"""
+        known = self._texts.get(path)
+        file = known[0] if known else self.converted(path)
+        if file is None:
+            return ""
+        try:
+            st = file.stat()
+            if known and known[1:3] == (st.st_mtime_ns, st.st_size):
+                return known[3]
+            text = file.read_text(encoding="utf-8", errors="replace").strip().removeprefix(OCR_HEADING).strip()
+        except OSError:  # 消えた・まだ書いている
+            self._texts.pop(path, None)
+            return ""
+        self._texts[path] = (file, st.st_mtime_ns, st.st_size, text)
+        return text
+
+    def images(self, day: str) -> list[str]:
+        """残してある画像の `path` を新しい順に。`day` は日付のフォルダーの名前か `*`。"""
+        root = self._data_dir()
+        found = [p for p in (root / FOLDER).glob(f"{day}/*") if is_image(p) and p.is_file()]
+        return [p.relative_to(root).as_posix() for p in sorted(found, reverse=True)]
+
     def view(self, item: dict[str, Any]) -> dict[str, Any]:
         """画面と AI に見せる形。"""
         try:
             original: Path | None = self.resolve(item["path"])
         except AttachmentError:
             original = None
-        text = self.converted(item["path"])
-        summary = ""
-        if text is not None:
-            with text.open(encoding="utf-8", errors="replace") as f:
-                summary = summarize(f.read(_SUMMARY_READ))
         return {
             **item,
             "is_image": is_image(Path(item["filename"])),
             "exists": original is not None,
             "file": str(original or ""),
-            "summary": summary,
-            "converted_file": str(text or ""),
+            "summary": summarize(self.text(item["path"])),
+            "converted_file": str(self.converted(item["path"]) or ""),
         }
 
-    def data_uri(self, path: str, *, thumb: bool, max_edge: int) -> dict[str, Any]:
+    def content(self, path: str, *, thumb: bool, max_edge: int, for_ai: bool = False) -> tuple[str, bytes]:
+        """(MIME, 中身)。AI に渡す画像は、AI が受け取れる形と大きさにそろえる。"""
         target = self.resolve(path)
         if thumb:
-            mime, raw = _shrink(target, max(_EDGE_MIN, min(max_edge, _EDGE_MAX)))
-        elif target.stat().st_size > BYTES_MAX:
+            return _shrink(target, max(_EDGE_MIN, min(max_edge, _EDGE_MAX)))
+        mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        if for_ai and is_image(target) and (mime not in _AI_MIMES or target.stat().st_size > _AI_BYTES_MAX):
+            return _shrink(target, _AI_EDGE)
+        if target.stat().st_size > BYTES_MAX:
             raise AttachmentError("too_large", f"{BYTES_MAX // 1024 // 1024}MiB を超えています（画像なら thumb=true）")
-        else:
-            mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-            try:
-                raw = target.read_bytes()
-            except OSError as exc:
-                raise AttachmentError("read_failed", f"読めません: {target.name}（{exc}）") from exc
-        return {"ok": True, "mime": mime, "data_uri": f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"}
+        try:
+            return mime, target.read_bytes()
+        except OSError as exc:
+            raise AttachmentError("read_failed", f"読めません: {target.name}（{exc}）") from exc
 
 
 def _shrink(target: Path, edge: int) -> tuple[str, bytes]:

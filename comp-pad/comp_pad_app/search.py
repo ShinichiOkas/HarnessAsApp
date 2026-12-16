@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,8 @@ KINDS = ("image", "file", "text")
 QUERY_MAX = 200
 LIMIT_DEFAULT = 50
 LIMIT_MAX = 200
+_SNIPPET_WIDTH = 40
+_MATCHES_MAX = 5
 _MONTH = re.compile(r"\d{4}-\d{2}")
 #: AI に渡す盤の要約に載せる件数。全部は `comp_pad_entries` で読む
 _LLM_UNSORTED = 50
@@ -25,7 +28,7 @@ _LLM_TEXT = 4_000
 
 def split_terms(query: str) -> list[str]:
     """空白（全角も）で区切った語。すべてを含むメモだけが当たる。"""
-    return query.casefold().split()
+    return query.split()
 
 
 def kinds_of(entry: dict[str, Any]) -> list[str]:
@@ -33,9 +36,31 @@ def kinds_of(entry: dict[str, Any]) -> list[str]:
     return sorted(kinds, reverse=True) or ["text"]  # 画像が先
 
 
-def _searched(entry: dict[str, Any]) -> str:
-    """検索が見る文字: 本文と添付の名前。添付の中身はまだ見ない。"""
-    return "\n".join([entry["text"], *(a["filename"] for a in entry["attachments"])]).casefold()
+def _searched(entry: dict[str, Any], files: Attachments) -> Iterator[tuple[str, dict[str, str], str]]:
+    """検索が見る文字を (どこ, 添付, 中身) で: 本文、添付の名前、添付から読み取った文字。"""
+    if entry["text"]:
+        yield "text", {}, entry["text"]
+    for a in entry["attachments"]:
+        yield "name", a, a["filename"]
+        if text := files.text(a["path"]):
+            yield "ocr" if is_image(Path(a["filename"])) else "file_text", a, text
+
+
+def _match(entry: dict[str, Any], files: Attachments, terms: list[re.Pattern[str]], either: re.Pattern[str]) -> list[dict[str, str]] | None:
+    """どの語もどこかに当たれば、当たった所の並び。1 つでも外れたら None。"""
+    places = list(_searched(entry, files))
+    if not all(any(t.search(text) for _, _, text in places) for t in terms):
+        return None
+    return [
+        {"where": where, "path": a.get("path", ""), "filename": a.get("filename", ""), "snippet": _snippet(text, hit)}
+        for where, a, text in places if (hit := either.search(text))
+    ][:_MATCHES_MAX]
+
+
+def _snippet(text: str, hit: re.Match[str]) -> str:
+    """当たった所の前後を 1 行で。"""
+    start, end = max(0, hit.start() - _SNIPPET_WIDTH), hit.end() + _SNIPPET_WIDTH
+    return ("…" if start else "") + " ".join(text[start:end].split()) + ("…" if end < len(text) else "")
 
 
 def facets(entries: list[dict[str, Any]]) -> dict[str, Any]:
@@ -58,12 +83,14 @@ def search(
     if month and not _MONTH.fullmatch(month):
         return {"ok": False, "code": "bad_month", "message": "month は YYYY-MM の形です。"}
     terms = split_terms(q)
+    patterns = [re.compile(re.escape(t), re.IGNORECASE) for t in terms]
+    either = re.compile("|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True)), re.IGNORECASE)  # 長い語を先に
     hits = [
-        e for e in reversed(doc["entries"])
+        (e, matches) for e in reversed(doc["entries"])
         if (not category or e["category"] == category)
         and (not month or e["at"].startswith(month))
         and (not kind or kind in kinds_of(e))
-        and all(t in _searched(e) for t in terms)
+        and (matches := _match(e, files, patterns, either) if terms else []) is not None
     ]
     start, size = max(0, offset), max(1, min(limit, LIMIT_MAX))
     page = hits[start:start + size]
@@ -73,7 +100,7 @@ def search(
         "offset": start,
         "has_more": start + len(page) < len(hits),
         "terms": terms,
-        "entries": [{**e, "kinds": kinds_of(e), "attachments": [files.view(a) for a in e["attachments"]]} for e in page],
+        "entries": [{**e, "kinds": kinds_of(e), "attachments": [files.view(a) for a in e["attachments"]], "matches": m} for e, m in page],
         **facets(doc["entries"]),
     }
 

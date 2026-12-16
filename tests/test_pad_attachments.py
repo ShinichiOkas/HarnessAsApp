@@ -5,6 +5,7 @@ import asyncio
 import base64
 import io
 import json
+from types import SimpleNamespace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from PIL import Image
 
 from comp_pad_app import board as B
 from comp_pad_app import attachments as A
-from comp_pad_app import intake
+from comp_pad_app import intake, texts
 from comp_pad_app import search as S
 from comp_pad_app.attachments import BYTES_MAX, AttachmentError, Attachments, decode, safe_filename, summarize
 from comp_pad_app.pending import Pending
@@ -30,6 +31,22 @@ def _png(mode: str = "RGB", size: tuple[int, int] = (320, 200)) -> bytes:
 
 def _file(name: str, data: bytes) -> dict[str, str]:
     return {"name": name, "data_base64": "data:application/octet-stream;base64," + base64.b64encode(data).decode()}
+
+
+class FakeApp:
+    """部品だけを試すための App の代わり。`state` は AI の様子（listening・working・空）、`told` は AI への知らせ。"""
+
+    on_start = on_stop = staticmethod(lambda fn: fn)
+
+    def __init__(self, data_dir: Path, **environ: str) -> None:
+        self.data_dir, self.environ, self.ui_mode = data_dir, environ, "window"
+        self.state, self.told = "", []
+        self.whiteboard_instance = SimpleNamespace(
+            presence=lambda: SimpleNamespace(listening=self.state == "listening", active=("agent",) if self.state else ()))
+
+    async def notify_agent(self, message: str, **_kw) -> dict:
+        self.told.append(message)
+        return {"ok": True, "listening": self.state == "listening"}
 
 
 async def _pending(gui, count: int) -> list[dict]:
@@ -65,7 +82,9 @@ async def test_files_become_one_note_with_the_text_and_open_from_the_list(tmp_pa
         [att] = note["attachments"]
         assert Path(att["file"]).read_bytes() == _png()
         thumb = await ai("attachments", action="get", path=att["path"], thumb=True)
-        assert thumb["mime"] == "image/jpeg" and thumb["data_uri"].startswith("data:image/jpeg;base64,")
+        assert thumb["mime"] == "image/jpeg" and Image.open(io.BytesIO(thumb["image"])).width == 160  # AI には見える画像で届く
+        shown = await gui("attachments", action="get", path=att["path"], thumb=True)
+        assert shown["mime"] == "image/jpeg" and shown["data_uri"].startswith("data:image/jpeg;base64,")
         assert (await gui("open", path=att["path"]))["file"] == att["file"]  # headless なので起動はしない
         assert (await gui("open"))["file"].endswith(".json")
         assert (await gui("open", path="../../outside.txt"))["code"] == "outside"
@@ -100,11 +119,7 @@ async def test_attachments_nobody_sent_become_notes_of_their_own(tmp_path):
 
 @pytest.mark.asyncio
 async def test_converting_ends_whether_or_not_the_text_could_be_read(tmp_path, monkeypatch):
-    class FakeApp:
-        data_dir = tmp_path
-        on_start = on_stop = staticmethod(lambda fn: fn)
-
-    box = intake.Intake(FakeApp())
+    box = intake.Intake(FakeApp(tmp_path))
     source = tmp_path / "見積.txt"
     source.write_bytes(b"abc")
     reading = asyncio.Event()
@@ -114,11 +129,11 @@ async def test_converting_ends_whether_or_not_the_text_could_be_read(tmp_path, m
             while any(i.converting for i in box.pending.items()):
                 await asyncio.sleep(0.01)
 
-    async def slow(_path, *, ask_ai):
+    async def slow(_path, _ocr, *, ask_ai):
         await reading.wait()
         return Reading(READ, "# 見積\n\n合計は 100 円")
 
-    monkeypatch.setattr(intake.reading, "read_file", slow)
+    monkeypatch.setattr(texts.reading, "read_file", slow)
     await box.take_file(source, "添付")
     [item] = box.pending_view()
     assert item["converting"] and item["summary"] == ""  # 読み取りを待たずに一覧へ出る
@@ -127,10 +142,10 @@ async def test_converting_ends_whether_or_not_the_text_could_be_read(tmp_path, m
     [item] = box.pending_view()
     assert not item["converting"] and item["summary"] == "合計は 100 円" and Path(item["converted_file"]).name == "見積.txt.md"
 
-    async def broken(_path, *, ask_ai):
+    async def broken(_path, _ocr, *, ask_ai):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(intake.reading, "read_file", broken)
+    monkeypatch.setattr(texts.reading, "read_file", broken)
     await box.take_file(source, "添付")
     await read_all()
     last = box.pending_view()[-1]
@@ -189,7 +204,7 @@ def test_names_contents_and_places_that_are_refused(tmp_path):
             files.resolve(path)
         assert e.value.code == code
     with pytest.raises(AttachmentError) as e:
-        files.data_uri("a.txt", thumb=True, max_edge=160)
+        files.content("a.txt", thumb=True, max_edge=160)
     assert e.value.code == "not_image"
 
 
@@ -197,9 +212,19 @@ def test_thumbnails_keep_transparency_and_stay_in_range(tmp_path):
     files = Attachments(lambda: tmp_path)
     (tmp_path / "t.png").write_bytes(_png("RGBA", (4000, 1000)))
     for edge, width in ((160, 160), (9999, 1024), (1, 16)):
-        got = files.data_uri("t.png", thumb=True, max_edge=edge)
-        image = Image.open(io.BytesIO(base64.b64decode(got["data_uri"].partition(",")[2])))
-        assert got["mime"] == "image/png" and image.width == width
+        mime, raw = files.content("t.png", thumb=True, max_edge=edge)
+        assert mime == "image/png" and Image.open(io.BytesIO(raw)).width == width
+
+
+def test_the_ai_gets_every_picture_in_a_form_it_can_take(tmp_path, monkeypatch):
+    files = Attachments(lambda: tmp_path)
+    (tmp_path / "a.png").write_bytes(_png())
+    Image.new("RGB", (4000, 3000), "red").save(tmp_path / "b.bmp")
+    assert files.content("a.png", thumb=False, max_edge=0, for_ai=True) == ("image/png", _png())
+    mime, raw = files.content("b.bmp", thumb=False, max_edge=0, for_ai=True)
+    assert mime == "image/jpeg" and Image.open(io.BytesIO(raw)).width == 2000
+    monkeypatch.setattr(A, "_AI_BYTES_MAX", 10)
+    assert files.content("a.png", thumb=False, max_edge=0, for_ai=True)[0] == "image/jpeg"
 
 
 def test_the_summary_is_the_first_line_of_the_body():
