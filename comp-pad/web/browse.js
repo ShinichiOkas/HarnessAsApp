@@ -14,7 +14,6 @@
     var timer = null;
     var seq = 0;
     var stale = false;       // 人が読み進めている間に盤が変わった
-    var highlighted = [];
     var watcher = null;      // 見える所に来た縮小画像だけを取りに行く
     var expanded = {};
 
@@ -102,7 +101,7 @@
     function card(entry, terms) {
         var cat = el('button', { type: 'button', class: 'entry-cat' + (entry.category === 'inbox' ? ' inbox' : ''), title: 'このカテゴリで絞る' }, [categoryLabel(entry.category)]);
         cat.addEventListener('click', function () { filter('category', entry.category); });
-        var out = el('article', { class: 'entry' + (highlighted.indexOf(entry.id) >= 0 ? ' changed' : ''), 'data-id': entry.id }, [
+        var out = el('article', { class: 'entry', 'data-id': entry.id }, [
             el('div', { class: 'entry-head' }, [
                 el('span', { class: 'entry-date', text: entry.at.slice(0, 16).replace('T', ' ') }),
                 cat,
@@ -201,9 +200,5 @@
         },
         shown: function () { run({ reset: true, facets: true }); ui.q.focus(); },
         changed: changed,
-        highlight: function (ids) {
-            highlighted = ids;   // 一覧は後から描くので覚えておく
-            if (ui.results) ui.results.querySelectorAll('.entry').forEach(function (c) { c.classList.toggle('changed', ids.indexOf(c.dataset.id) >= 0); });
-        },
     };
 })();

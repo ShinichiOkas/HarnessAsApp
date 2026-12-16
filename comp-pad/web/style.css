@@ -607,9 +607,6 @@
   }
 
   .resizer::after { content: none; }
-
-  /* AI がいま変えたメモ（殻の highlight。2 秒で消える） */
-  .entry.changed { border-color: var(--ext); background: var(--ext-soft); }
 }
 
 /* ── ☰ の中 ── */

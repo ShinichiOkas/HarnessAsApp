@@ -95,7 +95,6 @@
             chatCopy: true,
             tabs: [{ id: 'later', label: '🚧 未実装', mount: mountNotYet }],
             render: render,
-            highlight: function (keys) { pad.browse.highlight(keys.map(function (k) { return k.split(':')[1]; })); },
         });
     }
 
