@@ -4,6 +4,7 @@ Pure standard-library module with zero external or host-specific dependencies.
 """
 from __future__ import annotations
 
+import base64
 import json
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -139,6 +140,21 @@ class ToolDefinitionError(DefinitionError):
 
 class ToolRefused(Exception):
     """Raised by a tool to refuse a request cleanly with a user/agent-readable reason."""
+
+
+@dataclass(frozen=True)
+class ToolImage:
+    """A picture a tool returns. The AI receives it as an image it can see, the page as a `data_uri`.
+
+    Annotate the tool `-> dict[str, Any] | ToolImage`. `info` is sent along with the picture as JSON.
+    """
+
+    data: bytes = field(repr=False)
+    mime: str
+    info: Mapping[str, Any] = field(default_factory=dict)
+
+    def to_json(self) -> dict[str, Any]:
+        return {**self.info, "mime": self.mime, "data_uri": f"data:{self.mime};base64,{base64.b64encode(self.data).decode('ascii')}"}
 
 
 def is_op(obj: Any) -> bool:

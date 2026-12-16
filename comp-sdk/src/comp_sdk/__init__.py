@@ -14,6 +14,7 @@ from ._types import (
     Op,
     OpFailure,
     ToolDefinitionError,
+    ToolImage,
     ToolRefused,
     no_doc_message,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "OpFailure",
     "REPLACE_ACTION",
     "ToolDefinitionError",
+    "ToolImage",
     "ToolRefused",
     "WILDCARD_KEY",
     "__version__",

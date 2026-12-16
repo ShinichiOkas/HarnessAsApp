@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import os
@@ -21,8 +22,9 @@ from comp_sdk import markdown_board as MB
 APP_PY = '''
 import logging
 from pathlib import Path
+from typing import Any
 
-from comp_sdk import App
+from comp_sdk import App, ToolImage
 from comp_sdk import markdown_board as MB
 
 logger = logging.getLogger(__name__)
@@ -49,6 +51,11 @@ def build_app(environ=None, root=None):
         """Report the public settings."""
         return {"ui_mode": app.ui_mode, "flag": app.environ.get("COMP_FIRST_FLAG"),
                 "url": app.data_url("files", "a b/図#1.png", version=7)}
+
+    @app.tool
+    def comp_first_picture(found: bool = True) -> dict[str, Any] | ToolImage:
+        """Return a picture."""
+        return ToolImage(b"png-bytes", "image/png", {"name": "図"}) if found else {"ok": False}
 
     return app
 
@@ -223,12 +230,26 @@ async def test_settings_data_url_guide_and_module_log(launch):
         assert guide.index("役割の文") < guide.index("## ドメインのルール") < guide.index("先の作法") < guide.index("後の作法")
 
 
+@pytest.mark.asyncio
+async def test_a_picture_reaches_both_hosts_as_an_image_and_the_page_as_a_data_uri(launch):
+    async with launch() as owner, launch() as relayed:
+        for host in (owner, relayed):
+            res = await host.session.call_tool("comp_first_picture", {})
+            text, image = res.content
+            assert json.loads(text.text) == {"name": "図", "mime": "image/png"}
+            assert image.type == "image" and image.mime_type == "image/png" and base64.b64decode(image.data) == b"png-bytes"
+            assert res.structured_content is None  # hosts would show it instead of the picture
+            assert await host.ai("picture", found=False) == {"ok": False}
+        uri = "data:image/png;base64," + base64.b64encode(b"png-bytes").decode()
+        assert await owner.gui("picture") == {"name": "図", "mime": "image/png", "data_uri": uri}
+
+
 # ----------------------------------------------------------------------
 # Without a process
 # ----------------------------------------------------------------------
 def test_public_names():
     for name in ("CHAT_KINDS", "Doc", "ExpertiseSpec", "Op", "OpFailure", "REPLACE_ACTION", "WILDCARD_KEY",
-                 "ToolRefused", "no_doc_message"):
+                 "ToolImage", "ToolRefused", "no_doc_message"):
         assert name in comp_sdk.__all__ and hasattr(comp_sdk, name)
 
 

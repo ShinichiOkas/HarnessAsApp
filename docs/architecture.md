@@ -40,7 +40,7 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 | アプリの画面 | `comp-<name>/web/` | 盤の中身の描画と操作 | 会話欄、通信、外部 URL |
 | AI への手引き | `comp-<name>/skills/comp-<name>/SKILL.md` | ツールの一覧と作業の手順 | 実装 |
 
-**SDK が持つ機構**: stdio の MCP サーバー、共通 MCP ツール 6 本（`docs`・`read`・`write`・`reply`・`listen`・`materials`）、盤の版管理とキー単位の衝突判定、会話の記録と待受、資料、住み家（保存・外部変更の取り込み・書き出し）、盤とは別の成果物ファイルの見張り（`app.artifacts`）、壊れない書き込みと書き出し先の決め方（`comp_sdk.files`）、GUI の HTTP サーバーと CSRF 保護、UI キットの差し込み、窓、単一オーナーと相乗り、JSONL ログ、Markdown の盤（`comp_sdk.markdown_board`）と、そのアプリが共通に要る書き出し・外部ファイルの取り込み・専門知識の組み立て（`comp_sdk.markdown_app`）、プレビューと直接編集の面（UI キットの `md-editor`）。
+**SDK が持つ機構**: stdio の MCP サーバー、共通 MCP ツール 6 本（`docs`・`read`・`write`・`reply`・`listen`・`materials`）、盤の版管理とキー単位の衝突判定、会話の記録と待受、資料、住み家（保存・外部変更の取り込み・書き出し）、盤とは別の成果物ファイルの見張り（`app.artifacts`）、壊れない書き込みと書き出し先の決め方（`comp_sdk.files`）、増えた分だけ読み直す索引と検索（`comp_sdk.text_index`）、GUI の HTTP サーバーと CSRF 保護、UI キットの差し込み、窓、単一オーナーと相乗り、JSONL ログ、Markdown の盤（`comp_sdk.markdown_board`）と、そのアプリが共通に要る書き出し・外部ファイルの取り込み・専門知識の組み立て（`comp_sdk.markdown_app`）、プレビューと直接編集の面（UI キットの `md-editor`）。
 
 どちらに置くか迷ったら、「2 つ目のアプリも同じ物が要るか」で決める。要るなら SDK に置く。
 
@@ -63,16 +63,18 @@ AI エージェントと人が、1 つの GUI の盤を同時に編集する。�
 |---|---|
 | 盤の op と型 | `Op`・`Doc`・`OpFailure`・`REPLACE_ACTION`・`WILDCARD_KEY`・`CHAT_KINDS`・`ExpertiseSpec` |
 | 断る | `ToolRefused(文)`。文書が開いていないときの文は `no_doc_message(prefix)` |
+| 画像を返す | `ToolImage(data, mime, info)`。ツールの返り値の型を `dict[str, Any] \| ToolImage` と書く。AI には見える画像として、画面には `data_uri` つきの JSON で届く |
 | 組み立て | `app.gui`・`app.whiteboard`・`app.expertise`・`app.tool`・`app.human_tool`・`app.serve_data` |
 | 最初の文書 | `app.whiteboard(first_doc="無題", ...)`。作る時機は SDK が決める |
 | 時機 | `@app.on_start`（起動時。文書はまだ無いことがある）、`@app.on_first_use`（最初に使われた時に 1 度。最初の文書が決まった後）、`@app.on_stop` |
 | 設定 | `app.ui_mode`（`auto`・`window`・`browser`・`headless`。`--ui` が反映される）、`app.environ`（読み取り専用。アプリ固有の環境変数はここから読む） |
 | 置き場 | `app.data_dir`・`app.home`・`app.workspace_dir`・`app.bundled_path(rel)` |
 | データの URL | Python は `app.data_url(name, rel, version=None)`、JS は `CompClient.dataUrl(name, path, version)`。`name` は `serve_data` に渡した名前 |
-| 盤・会話・資料 | `app.board`・`app.materials`・`app.whiteboard_instance`（`.chat`・`.pulse`）、AI への知らせは `app.notify_agent(文)` |
+| 盤・会話・資料 | `app.board`・`app.materials`・`app.whiteboard_instance`（`.chat`・`.pulse`。AI が待ち受け中かは `.agent_status().state`: `listening`・`thinking`・`idle`）、AI への知らせは `app.notify_agent(文)` |
 | 外のファイルの取り込み | 盤の型に直した文書を `await app.home.merge_outside(doc, by="agent", note="")` に渡す。住み家のファイルは SDK が自分で取り込む。返り値の `message()` は、残した物・当てなかった物・上書きした物を伝える文（無ければ空） |
 | 盤とは別の成果物ファイル | `app.artifacts`。読む直前に `look = app.artifacts.look(path)`、読めたら `accept(look)`（外で変わっていたら真）。自分で書くときは `with app.artifacts.writing(path):` で囲む。気づき方は、呼ばれたときに見る `check(path, read, busy=)` か、見回り続ける `follow(current, read, every=2.0)` のどちらか |
 | ファイルを書く | `comp_sdk.files` の `write_json(path, obj)`・`write_atomic(path, data)`、ライブラリに書かせるときは `with replacing(path) as tmp:`（どれも、途中で失敗しても前のファイルが残る）。丸ごと入れ替える前の版は `keep_generation(path, folder, keep=)` で残す。書き出しは `export_target(path, suffix)`・`write_export(target, data)`・`safe_stem(name, default)`。行き先の指定が無ければ `app.home.write_export(名前, data)`（住み家の `exports/`。フォルダーごと書き出すときの場所は `app.home.exports_dir`） |
+| たくさんの文から探す | `comp_sdk.text_index` の `TextIndex(path, target_chars=, max_chars=)`。何を 1 項目とし、どの集まり（フォルダー・月など）に入れるかはアプリが決め、`update(group, items, full=)` に今ある項目をすべて渡す。項目は `Item(key, stamp, read)`（`stamp` が前と同じなら `read` を呼ばない）か、手元の文なら `Item.of(key, text)`。無くなった項目は索引からも消える。探すのは `search(query, groups=, top_k=, keep=)`（日本語は 2 文字ずつの BM25）、ほかに `status`・`item_statuses`・`remove`・`close`。ディスクを待つので `asyncio.to_thread` で呼ぶ |
 | Markdown のアプリ | `comp_sdk.markdown_board`（`whiteboard_kwargs(format=, scratchpad=)` ほか）、`comp_sdk.markdown_app` の `MarkdownFiles(app, max_bytes=, encode=None, decode=None)`（`.export(path="")`・`.sync(source_path)`）・`expertise_kwargs(package, name=, system=, ops_notes=)`・`op_json(op)` |
 | 窓の小さい画面 | `comp_app.json` の `ui.scribe` に `"panels": "folded"`（文書の型だけ）。会話・履歴・資料・文書の操作が右上の ☰ の中に入り、窓のすべてを盤に使える。タイトルバーの空きは `CompScribe.mount` の `titlebar(el)` で使う |
 | Markdown の画面 | `comp_app.json` の `ui.kit` に `md-editor` を足すと使える。`CompMdEditor.create({...})` の `render` と `highlight` を `CompScribe.mount` に渡す |

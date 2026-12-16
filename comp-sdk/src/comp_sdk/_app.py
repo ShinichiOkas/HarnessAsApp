@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import contextlib
 import inspect
 import json
@@ -15,7 +16,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import MappingProxyType
-from typing import Any
+from typing import Any, get_args, get_type_hints
 from urllib.parse import urlsplit
 
 import httpx
@@ -40,6 +41,7 @@ from ._types import (
     DefinitionError,
     ExpertiseSpec,
     ToolDefinitionError,
+    ToolImage,
     ToolRefused,
     WhiteboardSpec,
 )
@@ -67,6 +69,26 @@ class _RegisteredTool:
     accepts_caller: bool = False
 
 
+def _to_mcp(result: Any) -> Any:
+    """A `ToolImage` as the content blocks of an MCP result: its `info` as text, then the picture."""
+    if not isinstance(result, ToolImage):
+        return result
+    try:
+        from mcp.server.mcpserver import Image
+    except ImportError:
+        from mcp.server.fastmcp import Image
+    info = json.dumps({**result.info, "mime": result.mime}, ensure_ascii=False)
+    return [info, Image(data=result.data, format=result.mime.removeprefix("image/"))]
+
+
+def _may_return_image(fn: Callable[..., Any]) -> bool:
+    try:
+        returns = get_type_hints(fn).get("return")
+    except (NameError, TypeError):
+        return False
+    return returns is ToolImage or ToolImage in get_args(returns)
+
+
 def _fn_accepts_caller(fn: Callable[..., Any]) -> bool:
     try:
         sig = inspect.signature(fn)
@@ -84,7 +106,7 @@ def _make_mcp_wrapper(tool: _RegisteredTool, invoker: Callable[[str, dict[str, A
     async def _wrapper(*args: Any, **kwargs: Any) -> Any:
         bound = new_sig.bind(*args, **kwargs)
         bound.apply_defaults()
-        return await invoker(tool.name, dict(bound.arguments))
+        return _to_mcp(await invoker(tool.name, dict(bound.arguments)))
 
     _wrapper.__name__ = tool.name
     _wrapper.__doc__ = tool.description or (tool.fn.__doc__ or "")
@@ -573,7 +595,7 @@ class App:
             except Exception as exc:  # noqa: BLE001
                 self.logger.exception("gui tool %s failed", name)
                 return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
-            return JSONResponse({"ok": True, "result": result})
+            return JSONResponse({"ok": True, "result": result.to_json() if isinstance(result, ToolImage) else result})
 
         async def static_serve(request: Request) -> Response:
             if self._static_dir is None:
@@ -643,6 +665,9 @@ class App:
             except Exception as exc:  # noqa: BLE001
                 self.logger.exception("ipc tool %s failed", name)
                 return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+            if isinstance(res, ToolImage):
+                image = {"mime": res.mime, "data": base64.b64encode(res.data).decode("ascii")}
+                return JSONResponse({"ok": True, "result": dict(res.info), "image": image})
             return JSONResponse({"ok": True, "result": res})
 
         async def ipc_guide(request: Request) -> Response:
@@ -719,7 +744,9 @@ class App:
 
         for tool in self._all_mcp_tools().values():
             wrapper = _make_mcp_wrapper(tool, invoker)
-            server.add_tool(wrapper, name=tool.name, description=tool.description)
+            # Hosts show the structured result instead of the content blocks, so a picture must not have one.
+            structured = False if _may_return_image(tool.fn) else None
+            server.add_tool(wrapper, name=tool.name, description=tool.description, structured_output=structured)
 
         guide_uri = f"comp://{self.id}/guide"
 
@@ -893,6 +920,8 @@ class App:
                 data = resp.json()
                 if resp.status_code != 200 or not data.get("ok"):
                     return {"ok": False, "code": "ipc_error", "message": data.get("error", f"HTTP {resp.status_code}")}
+                if image := data.get("image"):
+                    return ToolImage(base64.b64decode(image["data"]), image["mime"], data["result"])
                 return data.get("result")
 
             async def _proxy_guide() -> str:
