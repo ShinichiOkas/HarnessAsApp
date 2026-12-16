@@ -1,9 +1,11 @@
 """Searching by meaning with `comp_sdk.text_index`, as a box of dated memos needs it. The real model is not run here."""
 from __future__ import annotations
 
+import shutil
 import sqlite3
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -170,6 +172,36 @@ def test_the_model_is_opened_once_and_never_fetched_unless_allowed(monkeypatch, 
         (LocalEmbedder.name, {"cache_dir": None, "local_files_only": True}),
         (LocalEmbedder.name, {"cache_dir": str(tmp_path), "local_files_only": False}),
     ]
+
+
+def test_a_model_left_in_the_temporary_folder_is_copied_and_kept(monkeypatch, tmp_path):
+    shared, mine = tmp_path / "shared", tmp_path / "app" / "models"
+    folder = shared / "models--qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q"
+    snapshot = folder / "snapshots" / "abc"
+    snapshot.mkdir(parents=True)
+    (snapshot / "model_optimized.onnx").write_bytes(b"weights")
+    (folder / "files_metadata.json").write_text("{}")
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", str(shared))
+    seen = []
+
+    class TextEmbedding:
+        def __init__(self, _name, *, cache_dir, local_files_only) -> None:
+            assert local_files_only
+            seen.append(sorted(p.relative_to(cache_dir).as_posix() for p in Path(cache_dir).rglob("*") if p.is_file()))
+
+        def embed(self, texts):
+            return iter([[1.0]] * len(texts))
+
+    fake_library(monkeypatch, TextEmbedding)
+    unfinished = mine / folder.name / "blobs"
+    unfinished.mkdir(parents=True)
+    (unfinished / "x.incomplete").write_bytes(b"w")
+    LocalEmbedder(mine).embed(["a"])
+    assert seen == [[f"{folder.name}/files_metadata.json", f"{folder.name}/snapshots/abc/model_optimized.onnx"]]
+
+    shutil.rmtree(shared)  # the temporary folder was cleaned
+    LocalEmbedder(mine).embed(["a"])
+    assert seen[1] == seen[0]
 
 
 def test_a_missing_library_or_model_is_said_in_words(monkeypatch):

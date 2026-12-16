@@ -5,6 +5,10 @@ Needs the extra `comp-sdk[semantic]`; nothing here is imported or loaded until i
 from __future__ import annotations
 
 import logging
+import os
+import secrets
+import shutil
+import tempfile
 import threading
 from collections.abc import Sequence
 from pathlib import Path
@@ -15,6 +19,9 @@ from ._types import ToolRefused
 __all__ = ["Embedder", "LocalEmbedder"]
 
 logger = logging.getLogger(__name__)
+
+#: The folder of the model in a fastembed cache
+_MODEL_FOLDER = "models--qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q"
 
 
 class Embedder(Protocol):
@@ -30,7 +37,8 @@ class Embedder(Protocol):
 class LocalEmbedder:
     """The one model all apps share (384 dimensions, multilingual, no torch). It reads about the first 128 tokens.
 
-    The model (about 250 MB) is looked for in `cache_dir`, by default where fastembed keeps its models.
+    The model (about 250 MB) is looked for in `cache_dir`, by default where fastembed keeps its models. That is a
+    temporary folder, so an app names one that lasts; a model another program has left in the temporary one is copied.
     It is fetched from the network only with `download=True`.
     """
 
@@ -52,6 +60,8 @@ class LocalEmbedder:
                     from fastembed import TextEmbedding
                 except ImportError as exc:
                     raise ToolRefused("意味検索の部品（fastembed）が入っていません。install.bat を流してください。") from exc
+                if self._cache_dir is not None:
+                    _copy_from_temporary_cache(Path(self._cache_dir))
                 try:
                     self._model = TextEmbedding(
                         self.name,
@@ -62,3 +72,26 @@ class LocalEmbedder:
                     logger.warning("degraded: the embedding model could not be opened: %s", exc)
                     raise ToolRefused(f"意味検索のモデルを開けませんでした（{exc}）。") from exc
             return self._model
+
+
+def _has_model(folder: Path) -> bool:
+    return any(folder.glob("snapshots/*/*.onnx"))
+
+
+def _copy_from_temporary_cache(cache_dir: Path) -> None:
+    """Put the model fastembed has in its own folder into `cache_dir`, whole or not at all."""
+    shared = os.environ.get("FASTEMBED_CACHE_PATH") or os.path.join(tempfile.gettempdir(), "fastembed_cache")
+    source, target = Path(shared) / _MODEL_FOLDER, cache_dir / _MODEL_FOLDER
+    if _has_model(target) or not _has_model(source):
+        return
+    tmp = cache_dir / f".{_MODEL_FOLDER}.{secrets.token_hex(4)}.comp-tmp"
+    try:
+        shutil.copytree(source, tmp)  # links become files, so the copy stands on its own
+        if target.exists():  # left by a download that did not finish
+            shutil.rmtree(target)
+        os.replace(tmp, target)
+        logger.info("copied the embedding model from %s to %s", source, target)
+    except OSError as exc:
+        logger.warning("degraded: could not copy the embedding model from %s: %s", source, exc)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
