@@ -2,7 +2,7 @@
 
 文書ごとに `data_dir / "note_folders" / f"{doc_id}.json"` へ
 `{"folders": [path, ...], "excluded": ["norm_folder::rel", ...]}` を保存し、
-`RagEngine`（SQLite 転置索引）と `tree`（安全なフォルダ走査）を連携させる。
+`RagEngine`（索引と検索）と `tree`（安全なフォルダ走査）を連携させる。
 """
 
 from __future__ import annotations
