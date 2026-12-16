@@ -18,6 +18,11 @@ dependencies = [
 gui = [
     "pywebview>=5.0",
 ]
+# 意味検索を使うアプリだけが `comp-sdk[semantic]` で入れる
+semantic = [
+    "fastembed>=0.8",
+    "numpy>=1.26",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/comp_sdk"]

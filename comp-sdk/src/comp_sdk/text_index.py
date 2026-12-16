@@ -17,8 +17,10 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from ._types import ToolRefused
+from .embedding import Embedder
 
 __all__ = ["CHUNK_MAX_CHARS", "CHUNK_TARGET_CHARS", "Chunk", "GroupStatus", "Hit", "Item", "TextIndex", "split_text", "tokenize"]
 
@@ -82,6 +84,16 @@ CREATE INDEX IF NOT EXISTS idx_chunks_file ON chunks(file_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_folder ON chunks(folder_key);
 CREATE INDEX IF NOT EXISTS idx_postings_token ON postings(token);
 CREATE INDEX IF NOT EXISTS idx_postings_chunk ON postings(chunk_id);
+"""
+
+#: Only in the files of apps that search by meaning. The vectors are little-endian float32 of length 1.
+_VECTOR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS vectors (
+    chunk_id INTEGER PRIMARY KEY,
+    data BLOB NOT NULL,
+    FOREIGN KEY(chunk_id) REFERENCES chunks(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS vector_model (name TEXT NOT NULL, dims INTEGER NOT NULL);
 """
 
 
@@ -176,13 +188,27 @@ def _marks(values: Sequence[object]) -> str:
     return ",".join("?" for _ in values)
 
 
+def _unit(vectors: Sequence[Sequence[float]]) -> Any:
+    """As a float32 matrix whose rows have length 1, so that a product of two rows is their cosine."""
+    import numpy as np
+
+    rows = np.asarray(vectors, dtype="<f4")
+    length = np.linalg.norm(rows, axis=1, keepdims=True)
+    return rows / np.where(length == 0, 1, length)
+
+
 class TextIndex:
-    """The index in the file `path`. Thread safe; the file is opened at the first use."""
+    """The index in the file `path`. Thread safe; the file is opened at the first use.
+
+    With an `embedder` it can also search by meaning: call `embed_next` until nothing is left, then `search_meaning`.
+    """
 
     def __init__(
         self, path: Path, *, target_chars: int = CHUNK_TARGET_CHARS, max_chars: int = CHUNK_MAX_CHARS,
+        embedder: Embedder | None = None,
     ) -> None:
         self.path = Path(path)
+        self._embedder = embedder
         self._target_chars, self._max_chars = target_chars, max_chars
         self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
@@ -212,7 +238,7 @@ class TextIndex:
             raise ToolRefused(f"索引 {self.path} は新しい版の形式（{version}）で作られていて、この版（{_FORMAT_VERSION}）では使えません。")
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
-        conn.executescript(_SCHEMA)
+        conn.executescript(_SCHEMA + (_VECTOR_SCHEMA if self._embedder else ""))
         if version < _FORMAT_VERSION:
             conn.execute(f"PRAGMA user_version={_FORMAT_VERSION}")
 
@@ -354,6 +380,94 @@ class TextIndex:
                     denom = tf + _K1 * (1.0 - _B + _B * (lengths[chunk_id] / average))
                     scores[chunk_id] = scores.get(chunk_id, 0.0) + idf * ((tf * (_K1 + 1.0)) / denom)
             return self._hits(conn, scores, top_k)
+
+    # --- Searching by meaning ------------------------------------------------
+    def embed_next(self, groups: Sequence[str], *, limit: int = 32) -> int:
+        """Give vectors to up to `limit` passages of `groups` that have none; returns how many, 0 when none is left.
+
+        Each call is saved, and other threads can search while the model works.
+        """
+        embedder = self._need_embedder()
+        with self._lock:
+            rows = self._connect().execute(
+                f"""
+                SELECT c.id, c.text FROM chunks c LEFT JOIN vectors v ON v.chunk_id = c.id
+                WHERE v.chunk_id IS NULL AND c.folder_key IN ({_marks(groups)}) ORDER BY c.id LIMIT ?
+                """,
+                [*groups, limit],
+            ).fetchall()
+        if not rows:
+            return 0
+        vectors = _unit(embedder.embed([r["text"] for r in rows]))
+        with self._lock, self._connect() as conn:
+            self._agree_on_model(conn, embedder.name, vectors.shape[1])
+            conn.executemany(  # a passage may have been dropped meanwhile
+                "INSERT OR REPLACE INTO vectors(chunk_id, data) SELECT id, ? FROM chunks WHERE id = ?",
+                [(vector.tobytes(), r["id"]) for r, vector in zip(rows, vectors, strict=True)],
+            )
+        return len(rows)
+
+    def without_vectors(self, groups: Sequence[str]) -> dict[str, int]:
+        """`{group: passages that search_meaning cannot find yet}`, without the groups that are complete."""
+        self._need_embedder()
+        with self._lock:
+            rows = self._connect().execute(
+                f"""
+                SELECT c.folder_key, count(*) FROM chunks c LEFT JOIN vectors v ON v.chunk_id = c.id
+                WHERE v.chunk_id IS NULL AND c.folder_key IN ({_marks(groups)}) GROUP BY c.folder_key
+                """,
+                list(groups),
+            ).fetchall()
+        return {group: count for group, count in rows}
+
+    def search_meaning(
+        self, query: str, *, groups: Sequence[str], top_k: int = 8, keep: Callable[[str, str], bool] | None = None,
+    ) -> list[Hit]:
+        """The passages closest in meaning to `query`, best first; `score` is the cosine.
+
+        There is always a closest passage, so a hit may have little to do with the query.
+        """
+        embedder = self._need_embedder()
+        if not query.strip() or top_k <= 0:
+            return []
+        with self._lock:
+            rows = [
+                r
+                for r in self._connect().execute(
+                    f"""
+                    SELECT c.id, c.folder_key, c.rel_path, v.data FROM chunks c JOIN vectors v ON v.chunk_id = c.id
+                    WHERE c.folder_key IN ({_marks(groups)})
+                    """,
+                    list(groups),
+                )
+                if keep is None or keep(r["folder_key"], r["rel_path"])
+            ]
+        if not rows:
+            return []
+        import numpy as np
+
+        (wanted,) = _unit(embedder.embed([query]))
+        with self._lock, self._connect() as conn:
+            self._agree_on_model(conn, embedder.name, len(wanted))
+            matrix = np.frombuffer(b"".join(r["data"] for r in rows), dtype="<f4").reshape(len(rows), -1)
+            scores = (matrix @ wanted).tolist()
+            return self._hits(conn, {r["id"]: score for r, score in zip(rows, scores, strict=True)}, top_k)
+
+    def _need_embedder(self) -> Embedder:
+        if self._embedder is None:
+            raise ValueError("this TextIndex was made without an embedder")
+        return self._embedder
+
+    def _agree_on_model(self, conn: sqlite3.Connection, name: str, dims: int) -> None:
+        """Record the model with the first vector, and refuse any other as long as there are vectors."""
+        row = conn.execute("SELECT name, dims FROM vector_model").fetchone()
+        if row is not None and tuple(row) == (name, dims):
+            return
+        if conn.execute("SELECT 1 FROM vectors LIMIT 1").fetchone() is not None:
+            made = f"{row['name']}・{row['dims']} 次元" if row is not None else "記録なし"
+            raise ToolRefused(f"索引 {self.path} は別のモデル（{made}）で作られているので、{name}（{dims} 次元）では使えません。")
+        conn.execute("DELETE FROM vector_model")
+        conn.execute("INSERT INTO vector_model(name, dims) VALUES (?, ?)", (name, dims))
 
     @staticmethod
     def _hits(conn: sqlite3.Connection, scores: dict[int, float], top_k: int) -> list[Hit]:
