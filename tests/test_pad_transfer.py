@@ -279,3 +279,65 @@ async def test_both_the_gui_and_the_ai_take_in_and_write_out(tmp_path):
             assert old_read(out) == old_read(old)
         assert (await ai("entries", action="import", path=str(tmp_path / "none")))["ok"] is False
     assert everything(old) == before
+
+
+# ------------------------------------------------------------ 前のアプリのテストから移した物（入力は元のまま）
+OLD_BODIES = {
+    "本文と添付": ("内容を教えて\n\nスクリーンショット: shot.png — 全体図\n\n- [原本](../../attachments/2026-09-01/shot.png)\n- [テキスト変換](../../attachments/2026-09-01/shot.png.md)",
+              "内容を教えて", [("スクリーンショット", "shot.png", "全体図", "../../attachments/2026-09-01/shot.png.md")]),
+    "古い書き方": ("スクリーンショット: スクリーンショット 2026-05-27 113542.png\n\n[元ファイル](C:/x/pad/attachments/2026-05-27/スクリーンショット 2026-05-27 113542.png)",
+              "", [("スクリーンショット", "スクリーンショット 2026-05-27 113542.png", "", "")]),
+    "内容未解析": ("添付: doc.xyz\n\n- [原本](../../attachments/2026-09-01/doc.xyz)\n- 内容未解析 (markitdown 変換失敗)", "", [("添付", "doc.xyz", "", "")]),
+    "リンクの無い見出し風の行": ("添付: あとで送る資料.pdf\nよろしく", "添付: あとで送る資料.pdf\nよろしく", []),
+    "いくつもの添付": ("まとめて送る\n\n添付: a.pdf — 要約A\n\n- [原本](/x/a.pdf)\n- [テキスト変換](/x/a.pdf.md)\n\n添付: b.png\n\n- [原本](/x/b.png)\n- 内容未解析 (markitdown 変換失敗)",
+                "まとめて送る", [("添付", "a.pdf", "要約A", "/x/a.pdf.md"), ("添付", "b.png", "", "")]),
+}
+
+
+@pytest.mark.parametrize("body, text, links", OLD_BODIES.values(), ids=OLD_BODIES)
+def test_bodies_of_the_old_tests_are_split_the_same(body, text, links):
+    got, found = M.read_body(body)
+    assert (got, [(a.label, a.name, a.summary, a.converted) for a in found]) == (text, links)
+    old_text, old_links = old_body(body)
+    assert (got, [a.original for a in found]) == (old_text, [a["original"] for a in old_links])
+
+
+def test_a_link_inside_a_sentence_stays_in_the_note():
+    body = "詳しくは [原本](../../attachments/2026-05-01/a.png) を見て\n続き [元ファイル](b.txt)"
+    assert M.read_body(body) == (body, ())  # 前のアプリはここを添付と見て、文を見せない
+
+
+def test_files_of_the_old_tests_are_read_the_same():
+    text = ("# x\n\n## 2026-05-26 15:45:00 (JST)\n\nok\n\n---\n## 2026-13-45 99:99:99 (JST)\n\nbad date\n\n---\n## not a timestamp\n\nbad\n\n---\n")
+    memos, broken = M.read(text)
+    assert [m.text for m in memos] == ["ok"] and [b.line for b in broken] == [8, 13]
+    (one, two), _ = M.read("# 仕事\n\n" + entry("2026-05-26 15:45:00", "前置き\n\n## 小見出し\n\n中身") + entry("2026-05-26 15:50:00", "上\n---\n下"))
+    assert (one.text, two.text) == ("前置き\n\n## 小見出し\n\n中身", "上\n---\n下")
+
+
+def test_only_month_folders_are_read(tmp_path):
+    old = old_folder(tmp_path, {"2026-05/仕事.md": entry("2026-05-26 15:45:00", "読む"), "misc/ignored.md": "", "2026-5/ignored2.md": ""})
+    (old / "notes" / "stray.md").write_text("x", encoding="utf-8")
+    assert [p.name for p in T.Source.find(str(old)).note_files()] == ["仕事.md"]
+
+
+def test_a_summary_that_is_only_a_code_fence_is_taken_from_the_text(box, tmp_path):
+    def shot(minute: int, name: str) -> str:
+        where = f"../../attachments/2026-09-11/{name}"
+        return entry(f"2026-09-11 12:{minute}:20", f"スクリーンショット: {name} — ```\n\n- [原本]({where})")
+    old = old_folder(tmp_path / "old", {"2026-09/スクショ.md": shot(19, "late.png") + shot(20, "empty.png") + shot(21, "gone.png")}, {
+        "2026-09-11/late.png": b"x", "2026-09-11/late.png.md": f"{OCR_HEADING}\n\n~~~\nls -la\n~~~\n".encode(),
+        "2026-09-11/empty.png": b"x", "2026-09-11/empty.png.md": f"{OCR_HEADING}\n\n```\n```\n".encode(), "2026-09-11/gone.png": b"x"})
+    box.take(old)
+    assert [box.files.view(e["attachments"][0])["summary"] for e in box.doc["entries"]] == ["ls -la", "", ""]
+
+
+def test_split_text_of_the_old_tests_is_joined_the_same(box, tmp_path):
+    split, vision = "議 論 の 進 め 方\nAI 工 ー ジ ェ ン ト : デ ー タ 学 習", "## 自己紹介\n\n- 重松 路威**\n1. 添付 ドキュメント"
+    old = old_folder(tmp_path / "old", {"2026-07/inbox.md": entry("2026-07-02 10:00:00", "一")}, {
+        "2026-07-02/split.png": b"x", "2026-07-02/split.png.md": f"{OCR_HEADING}\r\n\r\n{split}\r\n".encode(),
+        "2026-07-02/vision.png": b"y", "2026-07-02/vision.png.md": f"{OCR_HEADING}\n\n{vision}\n".encode()})
+    box.take(old)
+    joined, left = (box.files.place(f"attachments/2026-07-02/{n}.png.md").read_text(encoding="utf-8") for n in ("split", "vision"))
+    assert joined.startswith(OCR_HEADING + "\n") and "議論の進め方" in joined and "AI工ージェント:データ学習" in joined
+    assert left == f"{OCR_HEADING}\n\n{vision}\n"

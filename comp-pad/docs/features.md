@@ -158,6 +158,14 @@
 | E05 | 窓を × で閉じた後に撮った物が、次に開いた時に入っている |
 | G04 | 本物の予定と画面の履歴での突き合わせ |
 
+「済」のうち、作った見本でしか確かめていない物は次のとおり。
+
+| 物 | 確かめること |
+|---|---|
+| F01・F02・F04・F05 | 以前のメモの本物。☰ の「出し入れ」で、まず「何が入るか数える」で件数と「読めなかった所」を見てから取り込む |
+| A08・C15・D09 | 押すと、既定のアプリで実際に開く |
+| G02・G03・G05 | 意味検索が使える状態での、うろ覚えからのまとめ |
+
 ## 10. 元と違う所
 
 画面の大きさ・配置・文言・制限は元と同じ。違うのは次だけ。
@@ -172,7 +180,7 @@
 - 設定のフォルダーに `~` は使えない（完全な場所で書く）。
 - ☰ の中の「思い出す」と「出し入れ」。元は、意味検索は AI からだけ、取り込みはスクリプト。「入力」と「探す」の画面は変えていない。
 - 意味検索の中身。元は、過去の月のメモを LLM で概念の網（グラフ）にし、語が概念の名前に当たった物も返す。アプリは LLM を呼べない（L01）ので、代わりに過去の月を語の重なりでも探して返す（`past_by_words`）。また、元が索引に入れない画像の文字と文書の中身も、過去の月の意味検索で当たる。
-- 取り込みで、元の読み手が捨てる物も拾う。本文の中の区切り線で切れた続きは前のメモに戻し、読めない塊は場所を知らせる。
+- 取り込みで、元の読み手が捨てる物も拾う。本文の中の区切り線で切れた続きは前のメモに戻し、読めない塊は場所を知らせる。文の中に書かれたリンクは添付と見なさず、文ごと本文に残す（元は、その行の文を見せない）。同じ名前で中身の違う添付は、番号を付けて両方残す（元は、前からある方だけを残して知らせる）。
 - 取り込む時刻と書き出す時刻は、元と同じ日本時間・秒まで。箱の中の時刻は時差付き。
 - 保存の形。元は月とカテゴリごとの Markdown、こちらは 1 つの箱（§8 の 6）。送信後に出る保存先も箱のファイルになる。
 
@@ -212,9 +220,9 @@
 | E04 | `test_a_restart_picks_up_only_recent_ones_that_were_not_taken`・`test_one_that_could_not_be_taken_is_tried_at_the_next_start` |
 | E06 | 共通のツール（`test_sdk_public_api.py`） |
 | E07 | 画面 |
-| F01・F02・F04 | `test_what_was_taken_in_and_written_out_reads_the_same_in_the_old_app`・`test_both_the_gui_and_the_ai_take_in_and_write_out` と画面。元のアプリの読み取りコードでも、作った 600 件・添付 346 件が一致 |
+| F01・F02・F04 | `test_bodies_of_the_old_tests_are_split_the_same`・`test_files_of_the_old_tests_are_read_the_same`（入力は元のテストの物）・`test_what_was_taken_in_and_written_out_reads_the_same_in_the_old_app`・`test_both_the_gui_and_the_ai_take_in_and_write_out` と画面。元のアプリの読み取りコードでも、作った 600 件・添付 346 件が一致 |
 | F03 | `test_a_period_takes_both_ends_and_bad_ones_are_refused` と画面 |
-| F05 | `test_text_split_into_letters_is_joined_but_what_an_ai_read_is_left`・`test_the_oldest_style_and_half_written_attachments_are_read` |
+| F05 | `test_split_text_of_the_old_tests_is_joined_the_same`・`test_a_summary_that_is_only_a_code_fence_is_taken_from_the_text`（どちらも入力は元のテストの物） |
 | F06 | `test_rereading_picks_images_by_day_and_by_missing_text`・`test_the_ai_lists_rereads_and_is_told_what_is_wrong` |
 | G01 | `test_a_long_period_is_read_to_the_end_without_a_gap` |
-| G02・G03・G05 | 手順書だけを渡した別の AI に、見本の箱（265 件）で期間の傾向・トピックの集約・やることの抜き出し・1 日のまとめを書かせた（2026-12-17） |
+| G02・G03・G05 | 手順書だけを渡した別の AI に、見本の箱（265 件）で期間の傾向・トピックの集約・やることの抜き出し・1 日のまとめを書かせた（2026-12-17。意味検索は無い状態。その時の指摘で手順書を 4 か所直し、直した後は試していない） |

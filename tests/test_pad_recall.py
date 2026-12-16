@@ -129,6 +129,7 @@ async def test_a_broken_index_is_made_again(recall, model, tmp_path):
 
 def test_terms_of_this_month():
     assert R.terms_of("会議、A社　の 見積.") == ["会議", "A社", "見積"]
+    assert R.terms_of("A2A 連携の議論") == ["A2A", "連携の議論"] and R.terms_of("a 連携 b") == ["連携"] and R.terms_of("犬") == ["犬"]
     assert R.terms_of("犬 猫") == ["犬 猫"] and R.terms_of("　") == []
 
 

@@ -124,13 +124,13 @@ def _head(text: str) -> str:
 
 
 def read_body(body: str) -> tuple[str, tuple[Link, ...]]:
-    """メモの中身を、書いた本文と添付に分ける。リンクの続かない「添付: …」の行は本文。"""
+    """メモの中身を、書いた本文と添付に分ける。リンクの続かない「添付: …」の行と、文の中のリンクは本文。"""
     text: list[str] = []
     links: list[Link] = []
     header: re.Match[str] | None = None
     held: list[str] = []  # リンクが続くか分かるまで、本文に入れずに持っておく行
     for line in body.split("\n"):
-        found = {kind: where for kind, where in _LINK.findall(line)}
+        found = {} if _LINK.sub("", line).strip(" \t-*[]|/・、,") else dict(_LINK.findall(line))  # 文の中のリンクは本文
         original = found.get("原本") or found.get("元ファイル")
         converted = found.get("テキスト変換", "")
         if original:
