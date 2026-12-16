@@ -22,6 +22,8 @@ from comp_pad_app import search as S
 @asynccontextmanager
 async def running_pad(home: Path):
     """(AI の口, 人の GUI の口)。どちらもツール名と引数を渡すと結果の dict を返す。"""
+    for old in home.rglob("instance.json"):  # 前の起動の接続先を掴まない
+        old.unlink()
     params = StdioServerParameters(
         command=sys.executable,
         args=["-P", "-m", "comp_pad_app", "--scratchpad", "--ui", "headless"],
@@ -29,15 +31,16 @@ async def running_pad(home: Path):
     )
     async with stdio_client(params) as streams, ClientSession(*streams) as session, httpx.AsyncClient(timeout=30) as http:
         await session.initialize()
-        assert len((await session.list_tools()).tools) == 8
+        tools = {t.name for t in (await session.list_tools()).tools}
+        assert len(tools) == 8 and not tools & {"comp_pad_add", "comp_pad_ask_sort"}  # 人だけの操作は AI に見せない
 
-        async def ai(name: str, **args):
+        async def ai(name: str, /, **args):
             return json.loads((await session.call_tool(f"comp_pad_{name}", args)).content[0].text)
 
         url = json.loads(next(home.rglob("instance.json")).read_text(encoding="utf-8"))["gui_url"].rstrip("/")
         token = re.search(r'comp-csrf-token"\s+content="([^"]+)"', (await http.get(url + "/")).text)[1]
 
-        async def gui(name: str, **args):
+        async def gui(name: str, /, **args):
             r = await http.post(f"{url}/api/tools/comp_pad_{name}", json=args, headers={"X-Comp-Token": token, "Origin": url})
             assert r.status_code == 200, r.text
             return r.json()["result"]
@@ -62,7 +65,9 @@ async def test_a_note_written_in_the_gui_is_sorted_by_the_ai_and_found_by_both(t
         assert sorted_["ok"] and not sorted_["failures"]
 
         waiting = asyncio.create_task(ai("listen", timeout=20))  # 待っている間に書いたメモで起きる
-        await asyncio.sleep(0.5)
+        async with asyncio.timeout(15):
+            while not (await gui("read"))["agent"]["listening"]:
+                await asyncio.sleep(0.05)
         second = await gui("add", text="牛乳を買う")
         assert second["listening"]
         assert second["id"] in (await asyncio.wait_for(waiting, 10))["board_view"]
@@ -78,7 +83,7 @@ async def test_a_note_written_in_the_gui_is_sorted_by_the_ai_and_found_by_both(t
 
 
 @pytest.mark.asyncio
-async def test_empty_notes_are_refused_and_the_ai_cannot_use_gui_only_tools(tmp_path):
+async def test_empty_notes_are_refused(tmp_path):
     async with running_pad(tmp_path) as (ai, gui):
         refused = await gui("add", text="　 ")
         assert not refused["ok"] and "空" in refused["message"]
