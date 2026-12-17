@@ -1,4 +1,4 @@
-"""comp-pad の意味検索: 過去の月は意味、当月は文字の一致。モデルは代役で、本物の fastembed では動かしていない。"""
+"""comp-pad の意味検索: 過去の月は意味、当月は文字の一致。モデルは代役。本物で通す手順は comp-pad/docs/features.md の §13。"""
 from __future__ import annotations
 
 import asyncio

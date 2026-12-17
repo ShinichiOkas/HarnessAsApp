@@ -57,7 +57,7 @@
 | C16 | 読み取った文字・文書の中身でも当たり、抜粋を出す | `W/browse.js:321-336`・`:394-404`・`P/browse.py:329-355` | 済 | |
 | C17 | 変換した文字の読み直しとキャッシュ、隣の `.md` も見る | `P/browse.py:151-186`・`:268-311` | 済 | 要約は盤に写さないので、文字の無い添付は名前だけで当たる |
 | C18 | 検索の道具（カテゴリ・種類・月・件数・続き・誤った引数の断り） | `P/tools_read.py:106-132`・`P/browse.py:415-470` | 済 | `comp_pad_entries` |
-| C19 | 言葉が違っても見つかる意味検索（過去月） | `P/months.py:51-152`・`K/pad-analysis/search.py:252-293` | 一部 | 案 5。`comp_pad_entries(action="recall")` と ☰ の「思い出す」。代役のモデルで通した。本物の fastembed とモデルでは未確認 |
+| C19 | 言葉が違っても見つかる意味検索（過去月） | `P/months.py:51-152`・`K/pad-analysis/search.py:252-293` | 済 | 案 5。`comp_pad_entries(action="recall")` と ☰ の「思い出す」。本物のモデルで通した（§13） |
 | C20 | 当月は文字の一致（どれか 1 語）で補う | `P/browse.py:493-516` | 済 | 同上。`recent` に入る。モデルが無くても働く |
 | C21 | 重複したスクリーンショットも、記録どおりに全部出す | `P/browse.py:415-470` | 済 | |
 
@@ -78,13 +78,13 @@
 | D11 | 取り込み待ちを 1 秒おきに読み直し、失敗と回復を出す。入力タブに戻れば即 | `W/main.js:195-215`・`:466-473` | 済 | |
 | D12 | 添付だけの送信、本文と添付の結合、送る直前の読み直し | `W/main.js:237-258` | 済 | |
 | D13 | 原本を日付のフォルダーへ写す。同名は連番 | `P/attachments.py:292-325` | 済 | アプリのデータ領域の `attachments/` に置く |
-| D14 | Word・Excel・PowerPoint・PDF を文字にする。隣に保存する | `P/attachments.py:283-289`・`:328-359` | 一部 | 取り込みにつないだ。依存（`pyproject.toml`）が入るまでは「読み取れず」になる |
+| D14 | Word・Excel・PowerPoint・PDF を文字にする。隣に保存する | `P/attachments.py:283-289`・`:328-359` | 済 | Edge などが作る PDF の、形が同じで符号の違う字（⼿・⽇・⻑）は、探す時に普通の字に戻す（元は戻さないので「手引き」で当たらない） |
 | D15 | 画像の文字の読み取り（AI の目） | `P/attachments.py:60-68`・`:133-147` | 済 | 案 2。`comp_pad_attachments` の `get` → `write_text`。AI がいない・2 分答えない時は Windows の OCR |
-| D16 | 画像の文字の読み取り（Windows の OCR） | `P/attachments.py:153-204` | 一部 | 取り込みにつないだ。依存（`pyproject.toml`）が入るまでは「読み取れず」になる |
-| D17 | 画像の文字の読み取り（外に置いた NDLOCR-Lite） | `P/ndl_ocr.py:40-197` | 一部 | ☰ の設定から選べる。本物の NDLOCR-Lite では未確認 |
-| D18 | 読み取り方法の選択と、失敗時の切り替え | `P/attachments.py:79-127`・`:210-234` | 一部 | 案 2・7。切り替えは代役で確かめた。本物の Windows の OCR と NDLOCR-Lite では未確認 |
+| D16 | 画像の文字の読み取り（Windows の OCR） | `P/attachments.py:153-204` | 済 | AI が待ち受けていない時と、設定で選んだ時に働く |
+| D17 | 画像の文字の読み取り（外に置いた NDLOCR-Lite） | `P/ndl_ocr.py:40-197` | 一部 | ☰ の設定から選べる。この PC の NDLOCR-Lite（v1.1.3）は、元のアプリが求めるモデルより古く、元のアプリでも読めない。`cv2`・`networkx` などは、元と同じく自分では入れない |
+| D18 | 読み取り方法の選択と、失敗時の切り替え | `P/attachments.py:79-127`・`:210-234` | 済 | 案 2・7。AI がいない時と、NDLOCR-Lite を読み込めない時に、本物の Windows の OCR に切り替わった |
 | D19 | 読み取り前の画像の形式そろえ | `P/attachments.py:237-280` | 済 | |
-| D20 | 日本語の読み取り結果の余分な空白を詰める | `P/ocr_join.py:20-122` | 一部 | Windows の OCR と一緒に働く |
+| D20 | 日本語の読み取り結果の余分な空白を詰める | `P/ocr_join.py:20-122` | 済 | Windows の OCR と一緒に働く。「エラー」の先頭を漢字の「工」と読むような読み違いは直さない（元と同じ） |
 | D21 | 書き込みが終わるのを待ってから取り込む | `P/ingestion.py:47-71` | 済 | |
 | D22 | 先に一覧へ出し、変換は後から追い付く | `P/ingestion.py:158-237` | 済 | |
 | D23 | 1 行 60 字の要約（見出し・コードの囲みを飛ばす） | `P/ingestion.py:83-115` | 済 | |
@@ -104,7 +104,7 @@
 | E02 | Windows・macOS・Linux の保存先を自動で見つける | `P/watcher.py:47-89` | 一部 | 案 4。Windows で場所が分かる所まで実機で確かめた。macOS と Linux は代役 |
 | E03 | 見張るフォルダーの設定（複数可） | `P/watcher.py:92-137`・`:269-341` | 済 | 案 7。☰ の中の「⚙ 設定」 |
 | E04 | 起動していない間の直近 10 分を拾い直す。二重に取り込まない | `P/watcher.py:140-225`・`P/workers.py:181-187` | 済 | 取り込んだ物を 1 枚ずつ覚えるので、途中で落ちても二重にならない |
-| E05 | 窓を閉じても裏で動き続ける | `M:22`・`M:24`・`P/workers.py:128-179` | 一部 | 案 3。窓を閉じても、起こしたホスト（か端末）が終わるまで見張る。窓の無い起動で動き続けることは確かめた。本物の窓の × は未確認 |
+| E05 | 窓を閉じても裏で動き続ける | `M:22`・`M:24`・`P/workers.py:128-179` | 済 | 案 3。窓を閉じても、起こしたホスト（か端末）が終わるまで見張る |
 | E06 | 生きているかとデータの場所を返す道具 | `P/app.py:27-31` | 済 | `comp_pad_docs(action="list")` の `home` |
 | E07 | 明るい・暗いテーマ | `W/index.html:8-10` | 済 | UI キット |
 
@@ -145,17 +145,13 @@
 
 ## 9. 残り
 
-作る物は残っていない。「一部」の物は、次を本物で確かめれば「済」になる。
+作る物は残っていない。「一部」の 5 つは、次の理由で「済」にしていない。
 
-| 物 | 確かめること |
+| 物 | 残っていること |
 |---|---|
 | B01 | AI がいない間は分類されない（案 1 のとおりで、作り足す物は無い） |
-| C19 | `install.bat` の後、☰ の「思い出す」で、言葉の違う過去のメモが見つかる |
-| D14 | Word・Excel・PowerPoint・PDF を落とすと、要約が出て、中の言葉で見つかる |
-| D16・D18・D20 | AI が待ち受けていない時に撮った日本語のスクリーンショットの文字が、空白で刻まれずに読める |
-| D17・D18 | ☰ の設定で NDLOCR-Lite の場所を選ぶと、それで読む |
-| E01・E02 | Win+PrintScreen で撮った物が、取り込み待ちに出る。macOS と Linux の保存先 |
-| E05 | 窓を × で閉じた後に撮った物が、次に開いた時に入っている |
+| D17 | 新しいモデルの入った NDLOCR-Lite と、`cv2` などの部品がある環境で読めること。この PC では元のアプリでも読めないので、比べる物が無い |
+| E01・E02 | Win+PrintScreen で撮った物が、取り込み待ちに出る（本物の保存先はテストで触らない）。macOS と Linux の保存先 |
 | G04 | 本物の予定と画面の履歴での突き合わせ |
 
 「済」のうち、作った見本でしか確かめていない物は次のとおり。
@@ -181,6 +177,7 @@
 - ☰ の中の「思い出す」と「出し入れ」。元は、意味検索は AI からだけ、取り込みはスクリプト。「入力」と「探す」の画面は変えていない。
 - 意味検索の中身。元は、過去の月のメモを LLM で概念の網（グラフ）にし、語が概念の名前に当たった物も返す。アプリは LLM を呼べない（L01）ので、代わりに過去の月を語の重なりでも探して返す（`past_by_words`）。また、元が索引に入れない画像の文字と文書の中身も、過去の月の意味検索で当たる。
 - 取り込みで、元の読み手が捨てる物も拾う。本文の中の区切り線で切れた続きは前のメモに戻し、読めない塊は場所を知らせる。文の中に書かれたリンクは添付と見なさず、文ごと本文に残す（元は、その行の文を見せない）。同じ名前で中身の違う添付は、番号を付けて両方残す（元は、前からある方だけを残して知らせる）。
+- 部首の字に化けた PDF でも探せる。元は、Edge などが作った PDF の「手」「日」「長」「西」などが別の字のまま残り、打った言葉で当たらない。残したファイルは変えず、探す時と見せる時に普通の字に戻す。
 - 取り込む時刻と書き出す時刻は、元と同じ日本時間・秒まで。箱の中の時刻は時差付き。
 - 保存の形。元は月とカテゴリごとの Markdown、こちらは 1 つの箱（§8 の 6）。送信後に出る保存先も箱のファイルになる。
 
@@ -203,12 +200,15 @@
 | C01〜C15 | 画面 |
 | C16・C17 | `test_the_whole_text_of_a_screenshot_is_found_with_an_excerpt`・`test_a_document_is_found_by_what_is_inside`・`test_text_that_arrives_or_changes_later_is_found` |
 | C18 | `test_search_refuses_bad_filters`・`test_a_period_takes_both_ends_and_bad_ones_are_refused` |
+| C19 | 画面（本物の窓・本物のモデル。§13）・`test_the_installed_library_knows_the_model_and_does_not_fetch_it`。代役のモデルでは `test_the_gui_and_the_ai_recall_a_past_note_with_other_words` |
 | C20 | `test_past_months_by_meaning_and_this_month_by_any_word`・`test_the_gui_and_the_ai_recall_a_past_note_with_other_words` |
 | C21 | `test_a_screenshot_recorded_twice_is_shown_twice` |
 | D01〜D05・D07〜D12 | 画面 |
 | D06・D30 | `test_names_contents_and_places_that_are_refused`・`test_text_outside_the_data_folder_is_not_read` |
 | D13・D24 | `test_files_become_one_note_with_the_text_and_open_from_the_list` |
+| D14 | `test_office_files_are_read`・`test_a_pdf_from_a_browser_is_found_by_the_letters_people_type`。画面でも、落とした 4 種類の中の言葉で当たった。見本 23 個の文字は元のアプリの関数と一致 |
 | D15 | `test_a_screenshot_is_read_by_the_ai_sent_and_found_and_never_comes_twice`・`test_what_the_ai_wrote_meanwhile_is_not_replaced` |
+| D16・D18・D20 | `test_pictures_and_documents_are_read_in_one_process_in_either_order`（日本語の OCR が入った Windows で、画像が先・文書が先の両方）。画面でも。NDLOCR-Lite からの切り替えは、この PC の物を読み込めない時に通した |
 | D19 | `test_picture_is_normalized_for_ocr_and_cleaned_up`・`test_every_picture_format_reaches_ocr_as_png` |
 | D21 | `test_a_file_still_being_written_is_waited_for` |
 | D22 | `test_converting_ends_whether_or_not_the_text_could_be_read` |
@@ -218,6 +218,7 @@
 | D29 | `test_thumbnails_keep_transparency_and_stay_in_range`・`test_the_ai_gets_every_picture_in_a_form_it_can_take` |
 | E03 | `test_settings_win_over_the_environment_and_bad_values_change_nothing` |
 | E04 | `test_a_restart_picks_up_only_recent_ones_that_were_not_taken`・`test_one_that_could_not_be_taken_is_tried_at_the_next_start` |
+| E05 | 本物の窓を × で閉じた後に、見張るフォルダー（一時の物）へ置いた画像が取り込まれ、開き直した窓の一覧に出た。閉じてすぐ開き直せることは `test_a_window_just_closed_is_opened_again_though_its_process_still_cleans_up` |
 | E06 | 共通のツール（`test_sdk_public_api.py`） |
 | E07 | 画面 |
 | F01・F02・F04 | `test_bodies_of_the_old_tests_are_split_the_same`・`test_files_of_the_old_tests_are_read_the_same`（入力は元のテストの物）・`test_what_was_taken_in_and_written_out_reads_the_same_in_the_old_app`・`test_both_the_gui_and_the_ai_take_in_and_write_out` と画面。元のアプリの読み取りコードでも、作った 600 件・添付 346 件が一致 |
@@ -226,3 +227,23 @@
 | F06 | `test_rereading_picks_images_by_day_and_by_missing_text`・`test_the_ai_lists_rereads_and_is_told_what_is_wrong` |
 | G01 | `test_a_long_period_is_read_to_the_end_without_a_gap` |
 | G02・G03・G05 | 手順書だけを渡した別の AI に、見本の箱（265 件）で期間の傾向・トピックの集約・やることの抜き出し・1 日のまとめを書かせた（2026-12-17。意味検索は無い状態。その時の指摘で手順書を 4 か所直し、直した後は試していない） |
+
+## 13. 本物のモデルで意味検索を確かめる手順
+
+モデル（約 250 MB）が要るので、自動テストには入れていない。fastembed・onnxruntime の版か、`recall.py`・`comp_sdk/embedding.py`・`comp_sdk/text_index.py` を変えたら流す。
+
+1. `COMP_APP_HOME` と `COMP_PAD_WATCH_DIR` に一時フォルダーを渡し、`venv\Scripts\python.exe -P -m comp_pad_app --scratchpad --open-on-start` を起こす。モデルは `%TEMP%\fastembed_cache` から写る（無ければ ☰ の「思い出す」のボタンで取得する）。
+2. 先月より前の日付のメモを 30 件ほど入れる（☰ の「出し入れ」か、AI の `add_entry` に `at` を付ける）。当月のメモは意味では探さないので、確かめにならない。
+3. 「思い出す」で、同じ言葉を含まない問いを打つ。目当てのメモが「過去の月（意味の近い順）」の上位に出て、「意味では探せていません」と出ないこと。
+
+2026-12-17 の結果（fastembed 0.10.0・onnxruntime 1.32.0、1 行だけのメモ 30 件、問い 29 個）: 1 位が 20、3 位以内が 27。語の重なりだけで見つかるのは 4。例は次のとおり。
+
+| 問い | 目当てのメモ | 順位 |
+|---|---|---|
+| 自動車の整備 | 社用車のタイヤがすり減っていたので交換を頼んだ | 1 |
+| 光熱費の節約 | 電気代が先月の 1.5 倍。暖房の設定を下げる | 1 |
+| 打ち合わせを短くするコツ | 会議が長い。議題を先に配ると早く終わる | 2（1 位は「発表の練習。早口になるので区切って話す」） |
+| 新入社員の受け入れ準備 | 新人の田村さんは来月から。机と PC を用意する | 4 |
+| 返却の期限 | 図書館で借りた本は 30 日までに返す | 4 |
+
+同じメモを元の形（月ごとの Markdown）で元の分け方・同じモデルで探すと、1 位が 9、3 位以内が 26。元は 40 字未満の段落を 1 件ずつには分けず、月のファイルを丸ごと 1 かたまりにするため（元にある、LLM で作る概念の網は比べていない）。40 字以上のメモだけなら、どちらも 1 位が 23、3 位以内が 29 で同じ。

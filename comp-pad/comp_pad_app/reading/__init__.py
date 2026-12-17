@@ -7,11 +7,12 @@
     r.status == FAILED  r.reason が読めなかった理由
 """
 
+from .letters import plain_letters
 from .ocr_join import join_saved_ocr_text
 from .reader import AI_PROMPT, OCR_ENGINES, OcrConfig, from_ai, is_image, read_file, save_beside
 from .result import ASK_AI, FAILED, READ, Reading
 
 __all__ = [
     "AI_PROMPT", "ASK_AI", "FAILED", "OCR_ENGINES", "READ", "OcrConfig", "Reading",
-    "from_ai", "is_image", "join_saved_ocr_text", "read_file", "save_beside",
+    "from_ai", "is_image", "join_saved_ocr_text", "plain_letters", "read_file", "save_beside",
 ]

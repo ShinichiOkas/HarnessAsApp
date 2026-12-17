@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .reading import is_image
+from .reading import is_image, plain_letters
 
 FOLDER = "attachments"
 LABEL = "添付"
@@ -154,7 +154,7 @@ class Attachments:
             st = file.stat()
             if known and known[1:3] == (st.st_mtime_ns, st.st_size):
                 return known[3]
-            text = file.read_text(encoding="utf-8", errors="replace").strip().removeprefix(OCR_HEADING).strip()
+            text = plain_letters(file.read_text(encoding="utf-8", errors="replace")).strip().removeprefix(OCR_HEADING).strip()
         except OSError:  # 消えた・まだ書いている
             self._texts.pop(path, None)
             return ""
