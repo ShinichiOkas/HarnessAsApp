@@ -77,8 +77,8 @@ if errorlevel 1 (
 )
 
 if defined TARGET_COMP (
-    echo [5/8] Single-companion mode ^(%TARGET_COMP%^): skipping core reinstall...
-    goto core_ok
+    echo [5/8] Single-companion mode ^(%TARGET_COMP%^): skipping dev tools, refreshing comp-sdk...
+    goto install_sdk
 )
 echo [5/8] Installing workspace dev tools and comp-sdk...
 venv\Scripts\python.exe -m pip install --upgrade pip -q
@@ -88,12 +88,15 @@ if errorlevel 1 (
 venv\Scripts\python.exe -m pip install -e ".[dev]"
 if errorlevel 1 goto core_failed
 
+:install_sdk
+rem pip reads what comp-sdk declares (extras included) from its installed metadata, which is only written here.
 if not exist "comp-sdk\pyproject.toml" (
     echo   [ERROR] comp-sdk\pyproject.toml not found.
     exit /b 1
 )
 venv\Scripts\python.exe -m pip install -e ".\comp-sdk"
 if errorlevel 1 goto core_failed
+if defined TARGET_COMP goto core_ok
 
 echo   Installing optional native window backend ^(pywebview^)...
 venv\Scripts\python.exe -m pip install -e ".[gui]"
