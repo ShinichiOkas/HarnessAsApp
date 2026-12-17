@@ -84,7 +84,7 @@ def _copy_from_temporary_cache(cache_dir: Path) -> None:
     source, target = Path(shared) / _MODEL_FOLDER, cache_dir / _MODEL_FOLDER
     if _has_model(target) or not _has_model(source):
         return
-    tmp = cache_dir / f".{_MODEL_FOLDER}.{secrets.token_hex(4)}.comp-tmp"
+    tmp = cache_dir / f".{secrets.token_hex(4)}.comp-tmp"  # short: Windows limits the length of a path
     try:
         shutil.copytree(source, tmp)  # links become files, so the copy stands on its own
         if target.exists():  # left by a download that did not finish

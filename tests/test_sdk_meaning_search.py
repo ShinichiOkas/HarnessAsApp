@@ -204,6 +204,19 @@ def test_a_model_left_in_the_temporary_folder_is_copied_and_kept(monkeypatch, tm
     assert seen[1] == seen[0]
 
 
+def test_the_copy_needs_no_longer_paths_than_the_model_itself(monkeypatch, tmp_path):
+    """The names in the model are long; in a data folder that is deep, a longer working name passes the limit of Windows."""
+    folder = tmp_path / "shared" / "models--qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q"
+    (folder / "snapshots" / "abc").mkdir(parents=True)
+    (folder / "snapshots" / "abc" / "model_optimized.onnx").write_bytes(b"weights")
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", str(folder.parent))
+    copied, copytree = [], shutil.copytree
+    monkeypatch.setattr(shutil, "copytree", lambda source, target, *a, **kw: copied.append(Path(target)) or copytree(source, target, *a, **kw))
+    fake_library(monkeypatch, lambda *_a, **_kw: types.SimpleNamespace(embed=lambda texts: [[1.0]] * len(texts)))
+    LocalEmbedder(tmp_path / "models").embed(["a"])
+    assert copied and len(str(copied[0])) <= len(str(tmp_path / "models" / folder.name))
+
+
 def test_a_missing_library_or_model_is_said_in_words(monkeypatch):
     def broken(*_a, **_kw):
         raise ValueError("no such file")

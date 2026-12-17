@@ -38,6 +38,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from ._window import WINDOW_CLOSED
+
 __all__ = ["main", "run"]
 
 logger = logging.getLogger("comp_sdk.window_runner")
@@ -1120,7 +1122,14 @@ def run(args: argparse.Namespace, *, webview: Any = None, stdin: Any = None) -> 
             store.flush()
 
         ev.closing += _on_closing
-        ev.closed += lambda: stop.set()
+
+        def _on_closed() -> None:
+            stop.set()
+            if sys.stderr is not None:
+                sys.stderr.write(WINDOW_CLOSED + "\n")
+                sys.stderr.flush()
+
+        ev.closed += _on_closed
 
         watch = parent_watcher(args.parent_pid) if args.parent_pid else None
         cmds = Commands()

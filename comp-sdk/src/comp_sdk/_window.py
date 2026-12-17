@@ -10,12 +10,16 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 UI_MODES = ("auto", "window", "browser", "headless")
+
+#: What the window process writes to stderr when its window is gone. Cleaning up then takes it some seconds more.
+WINDOW_CLOSED = "comp-window: closed"
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -117,11 +121,13 @@ class WindowProcess:
         self._cfg = config
         self._log = logger or logging.getLogger("comp_sdk.window")
         self._proc: subprocess.Popen[bytes] | None = None
+        self._closed = threading.Event()
         self._browser_opened = False
 
     @property
     def is_running(self) -> bool:
-        return self._proc is not None and self._proc.poll() is None
+        """Whether the window is there. A process that only cleans up after its window can no longer show it."""
+        return self._proc is not None and self._proc.poll() is None and not self._closed.is_set()
 
     def _effective_mode(self) -> str:
         mode = (self._cfg.ui_mode or "auto").strip().lower()
@@ -179,8 +185,8 @@ class WindowProcess:
                 self._browser_opened = open_in_browser(self._cfg.url, self._log)
             return self._browser_opened
 
-        if self.is_running:
-            return self._send_cmd("show")
+        if self.is_running and self._send_cmd("show"):
+            return True
 
         cmd = self._build_cmd()
         kwargs: dict[str, Any] = {
@@ -192,12 +198,25 @@ class WindowProcess:
             kwargs["creationflags"] = _CREATE_NO_WINDOW
         try:
             self._proc = subprocess.Popen(cmd, **kwargs)
+            self._closed = threading.Event()
+            threading.Thread(target=self._follow, args=(self._proc, self._closed), name="comp-window-log", daemon=True).start()
             self._log.info("window: launched window_runner (pid=%d, url=%s)", self._proc.pid, self._cfg.url)
             return True
         except OSError as exc:
             self._log.warning("window: failed to launch window_runner (%s); falling back to browser", exc)
             self._browser_opened = open_in_browser(self._cfg.url, self._log)
             return self._browser_opened
+
+    def _follow(self, proc: subprocess.Popen[bytes], closed: threading.Event) -> None:
+        """Notice that the window was closed, and keep what its process says in our log."""
+        assert proc.stderr is not None
+        with contextlib.suppress(OSError, ValueError):
+            for raw in proc.stderr:
+                line = raw.decode("utf-8", errors="replace").rstrip()
+                if line == WINDOW_CLOSED:
+                    closed.set()
+                elif line:
+                    self._log.info("window[%d]: %s", proc.pid, line)
 
     def _send_cmd(self, cmd_name: str) -> bool:
         proc = self._proc
